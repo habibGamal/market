@@ -2,30 +2,36 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Filament\Exports\ReturnPurchaseInvoiceExporter;
 use App\Filament\Interfaces\InvoiceResource;
 use App\Filament\Resources\ReturnPurchaseInvoiceResource\Pages;
 use App\Filament\Resources\ReturnPurchaseInvoiceResource\RelationManagers\ItemsRelationManager;
+use App\Models\Brand;
 use App\Models\Product;
 use App\Models\ReturnPurchaseInvoice;
 use App\Models\StockItem;
 use App\Models\Supplier;
 use App\Models\User;
+use Carbon\Carbon;
 use Filament\Forms;
+use Filament\Forms\Components\Actions;
 use Filament\Forms\Components\Grid;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
+use Filament\Notifications\Notification;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Awcodes\TableRepeater\Components\TableRepeater;
 use Awcodes\TableRepeater\Header;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
-use Illuminate\Support\Collection;
 use Filament\Forms\Components\DatePicker;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ReturnPurchaseInvoiceResource extends InvoiceResource
 {
@@ -50,6 +56,243 @@ class ReturnPurchaseInvoiceResource extends InvoiceResource
             'release_date' => 'تاريخ الانتاج',
             'total' => 'الإجمالي',
         ];
+    }
+
+    public static function importStockProductsByBrandAction(): Actions\Action
+    {
+        return Actions\Action::make('select_stock_products')
+            ->label('إضافة مجموعة من المنتجات')
+            ->modal()
+            ->form(function () {
+                $brands = Brand::query()
+                    ->select(['id', 'name'])
+                    ->whereHas(
+                        'products.stockItems',
+                        fn ($query) => $query->whereColumn('piece_quantity', '>', 'unavailable_quantity')
+                    )
+                    ->with([
+                        'products' => fn ($query) => $query
+                            ->select(['id', 'name', 'brand_id', 'packet_to_piece'])
+                            ->whereHas(
+                                'stockItems',
+                                fn ($stockQuery) => $stockQuery->whereColumn('piece_quantity', '>', 'unavailable_quantity')
+                            )
+                            ->withSum(
+                                [
+                                    'stockItems as available_pieces' => fn ($stockQuery) => $stockQuery
+                                        ->whereColumn('piece_quantity', '>', 'unavailable_quantity'),
+                                ],
+                                DB::raw('stock_items.piece_quantity - stock_items.unavailable_quantity')
+                            )
+                            ->orderBy('name'),
+                    ])
+                    ->orderBy('name')
+                    ->get();
+
+                if ($brands->isEmpty()) {
+                    return [
+                        Forms\Components\Placeholder::make('no_stock')
+                            ->hiddenLabel()
+                            ->content('لا توجد منتجات متوفرة في المخزن حالياً.'),
+                    ];
+                }
+
+                return [
+                    Forms\Components\TextInput::make('brand_search')
+                        ->label('بحث عن علامة تجارية أو منتج')
+                        ->placeholder('اكتب اسم العلامة التجارية أو المنتج...')
+                        ->prefixIcon('heroicon-o-magnifying-glass')
+                        ->live(debounce: 300)
+                        ->dehydrated(false)
+                        ->columnSpanFull(),
+                    Section::make('المنتجات المتوفرة بالمخزن')
+                        ->columns(4)
+                        ->schema(
+                            $brands->map(function (Brand $brand) {
+                                $options = [];
+                                $searchableNames = [mb_strtolower($brand->name)];
+
+                                foreach ($brand->products as $product) {
+                                    $availablePieces = max(0, (int) ($product->available_pieces ?? 0));
+                                    $packetToPiece = max(1, (int) $product->packet_to_piece);
+                                    $packets = intdiv($availablePieces, $packetToPiece);
+                                    $pieces = $availablePieces % $packetToPiece;
+
+                                    $stockLabel = $pieces > 0
+                                        ? "{$packets} عبوة و {$pieces} قطعة"
+                                        : "{$packets} عبوة";
+
+                                    $options[$product->id] = "{$product->name} ({$stockLabel})";
+                                    $searchableNames[] = mb_strtolower($product->name);
+                                }
+
+                                return Section::make($brand->name)
+                                    ->schema([
+                                        Forms\Components\CheckboxList::make("brand_{$brand->id}")
+                                            ->hiddenLabel()
+                                            ->options($options)
+                                            ->bulkToggleable(),
+                                    ])
+                                    ->collapsed()
+                                    ->columnSpan(1)
+                                    ->visible(function (Get $get) use ($searchableNames): bool {
+                                        $search = mb_strtolower(trim((string) ($get('brand_search') ?? '')));
+
+                                        if ($search === '') {
+                                            return true;
+                                        }
+
+                                        foreach ($searchableNames as $name) {
+                                            if (str_contains($name, $search)) {
+                                                return true;
+                                            }
+                                        }
+
+                                        return false;
+                                    });
+                            })->all()
+                        ),
+                ];
+            })
+            ->action(function (array $data, Get $get, Set $set): void {
+                $productIds = collect($data)
+                    ->flatten()
+                    ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (empty($productIds)) {
+                    return;
+                }
+
+                self::appendStockBackedProductsToItems($productIds, $get, $set);
+            })
+            ->modalSubmitActionLabel('إضافة المنتجات');
+    }
+
+    /**
+     * Expand selected product IDs into stock-backed batch rows without mutating existing repeater keys.
+     *
+     * @param array<int> $productIds
+     */
+    protected static function appendStockBackedProductsToItems(array $productIds, Get $get, Set $set): void
+    {
+        $productIds = collect($productIds)
+            ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($productIds)) {
+            return;
+        }
+
+        // Load products and available batches in exactly two queries to avoid N+1 and Product::$appends overhead.
+        $products = Product::query()
+            ->select(['id', 'name', 'packet_cost', 'packet_to_piece'])
+            ->whereIn('id', $productIds)
+            ->with([
+                'stockItems' => fn ($query) => $query
+                    ->select(['id', 'product_id', 'piece_quantity', 'unavailable_quantity', 'release_date'])
+                    ->whereColumn('piece_quantity', '>', 'unavailable_quantity')
+                    ->orderBy('release_date'),
+            ])
+            ->get()
+            ->keyBy('id');
+
+        $existingItems = $get('items');
+        if (! is_array($existingItems)) {
+            $existingItems = [];
+        }
+
+        $existingKeys = [];
+        foreach ($existingItems as $item) {
+            if (! is_array($item) || empty($item['product_id']) || empty($item['release_date'])) {
+                continue;
+            }
+
+            $normalizedDate = Carbon::parse($item['release_date'])->toDateString();
+            $existingKeys[$item['product_id'] . '_' . $normalizedDate] = true;
+        }
+
+        $addedCount = 0;
+        $skippedCount = 0;
+        $outOfStockNames = [];
+
+        foreach ($productIds as $productId) {
+            $product = $products->get($productId);
+            if (! $product) {
+                continue;
+            }
+
+            if ($product->stockItems->isEmpty()) {
+                $outOfStockNames[] = $product->name;
+                continue;
+            }
+
+            $packetToPiece = max(1, (int) $product->packet_to_piece);
+
+            foreach ($product->stockItems as $stockItem) {
+                $availablePieces = (int) $stockItem->piece_quantity - (int) $stockItem->unavailable_quantity;
+                if ($availablePieces <= 0) {
+                    continue;
+                }
+
+                $releaseDate = Carbon::parse($stockItem->release_date)->toDateString();
+                $dedupeKey = $product->id . '_' . $releaseDate;
+
+                if (isset($existingKeys[$dedupeKey])) {
+                    $skippedCount++;
+                    continue;
+                }
+
+                $packetsQuantity = intdiv($availablePieces, $packetToPiece);
+                $pieceQuantity = $availablePieces % $packetToPiece;
+
+                $existingItems[(string) Str::uuid()] = [
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'product_packet_to_piece' => $packetToPiece,
+                    'packets_quantity' => $packetsQuantity,
+                    'piece_quantity' => $pieceQuantity,
+                    'packet_cost' => $product->packet_cost,
+                    'release_date' => $releaseDate,
+                ];
+
+                $existingKeys[$dedupeKey] = true;
+                $addedCount++;
+            }
+        }
+
+        if ($addedCount > 0) {
+            $set('items', $existingItems);
+
+            $title = "تمت إضافة {$addedCount} صنف";
+            if ($skippedCount > 0) {
+                $title .= " (تم تخطي {$skippedCount} مكرر)";
+            }
+
+            Notification::make()
+                ->success()
+                ->title($title)
+                ->send();
+        } elseif ($skippedCount > 0 && empty($outOfStockNames)) {
+            Notification::make()
+                ->info()
+                ->title("تم تخطي {$skippedCount} صنف مضاف مسبقاً")
+                ->send();
+        }
+
+        if (! empty($outOfStockNames)) {
+            Notification::make()
+                ->warning()
+                ->title('لا يوجد مخزون متاح')
+                ->body('المنتجات التالية بدون مخزون متاح: ' . implode('، ', $outOfStockNames))
+                ->send();
+        }
     }
 
     public static function form(Form $form): Form
@@ -91,7 +334,9 @@ class ReturnPurchaseInvoiceResource extends InvoiceResource
                         self::updatedAtPlaceholder(),
                         self::officerPlaceholder(),
                         self::totalPlaceholder(),
-                        self::statusSelect()->disabled(fn($record) => $record == null),
+                        self::statusDisplayPlaceholder(),
+                        Forms\Components\Hidden::make('status')
+                            ->default(InvoiceStatus::DRAFT->value),
                         self::notesTextarea(),
                     ]),
                 Section::make('بيانات المورد')
@@ -111,59 +356,42 @@ class ReturnPurchaseInvoiceResource extends InvoiceResource
                             ->required()
                     ]),
                 Section::make('المنتجات')
+                    ->columns(6)
                     ->schema([
                         Select::make('product_id')
                             ->hiddenLabel()
                             ->searchable(['name', 'barcode'])
+                            ->searchDebounce(200)
+                            ->autofocus()
                             ->getSearchResultsUsing(
-                                fn(string $search): array =>
-                                Product::where('name', 'like', "%{$search}%")
-                                    ->orWhere('barcode', 'like', "%{$search}%")
-                                    ->whereHas('stockItems')
+                                fn (string $search): array => Product::query()
+                                    ->where(function ($query) use ($search) {
+                                        $query->where('name', 'like', "%{$search}%")
+                                            ->orWhere('barcode', 'like', "%{$search}%");
+                                    })
+                                    ->whereHas(
+                                        'stockItems',
+                                        fn ($query) => $query->whereColumn('piece_quantity', '>', 'unavailable_quantity')
+                                    )
                                     ->limit(10)
                                     ->pluck('name', 'id')
                                     ->toArray()
                             )
                             ->dehydrated(false)
-                            ->getOptionLabelUsing(fn($value): ?string => Product::find($value)?->name)
+                            ->getOptionLabelUsing(fn ($value): ?string => Product::find($value)?->name)
                             ->reactive()
-                            ->afterStateUpdated(function ($state, Set $set, Get $get) {
-                                if (!$state)
-                                    return;
-                                $product = Product::with('stockItems')->find($state);
-                                $items = [...$get('items')];
-                                $newItems = $product->stockItems->map(function ($stockItem) {
-                                    $availableQuantity = $stockItem->piece_quantity - $stockItem->unavailable_quantity;
-                                    if ($availableQuantity <= 0) {
-                                        return null;
-                                    }
-
-                                    $packetsQuantity = (int) ($availableQuantity / $stockItem->product->packet_to_piece);
-                                    $pieceQuantity = $availableQuantity % $stockItem->product->packet_to_piece;
-
-                                    return [
-                                        'product_id' => $stockItem->product_id,
-                                        'product_name' => $stockItem->product->name,
-                                        'product_packet_to_piece' => $stockItem->product->packet_to_piece,
-                                        'packets_quantity' => $packetsQuantity,
-                                        'piece_quantity' => $pieceQuantity,
-                                        'packet_cost' => $stockItem->product->packet_cost,
-                                        'release_date' => $stockItem->release_date,
-                                    ];
-                                })->filter()->toArray();
-                                if (empty($newItems)) {
-                                    \Filament\Notifications\Notification::make()
-                                        ->warning()
-                                        ->title('لا يوجد مخزون')
-                                        ->send();
-                                    $set('product_id', null);
+                            ->afterStateUpdated(function ($state, Set $set, Get $get): void {
+                                if (! $state) {
                                     return;
                                 }
-                                array_push($items, ...$newItems);
-                                $set('items', $items);
+
+                                self::appendStockBackedProductsToItems([(int) $state], $get, $set);
                                 $set('product_id', null);
                             })
-                            ->columnSpan(6),
+                            ->columnSpan(4),
+                        Actions::make([
+                            self::importStockProductsByBrandAction(),
+                        ])->columnSpan(2),
                     ]),
                 TableRepeater::make('items')
                     ->label('عناصر الفاتورة')

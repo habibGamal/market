@@ -7,6 +7,7 @@ use Filament\Forms\Components\Grid;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 
 trait InvoiceLikeFormFields
@@ -72,6 +73,45 @@ trait InvoiceLikeFormFields
             ->label('المجموع')
             ->content(new HtmlString('<span x-text="computeInvoiceTotal"></span>'))
             ->visible($showTotal);
+    }
+
+    /**
+     * Create a read-only placeholder displaying the total packets and pieces count.
+     *
+     * @param bool $show
+     * @return Placeholder
+     */
+    public static function totalPacketsPlaceholder(bool $show = true): Placeholder
+    {
+        return Placeholder::make('total_packets')
+            ->label('إجمالي العبوات')
+            ->content(new HtmlString('<span x-text="computeTotalPackets"></span>'))
+            ->visible($show);
+    }
+
+    /**
+     * Create a read-only placeholder displaying the invoice status as a colored badge.
+     *
+     * @return Placeholder
+     */
+    public static function statusDisplayPlaceholder(): Placeholder
+    {
+        return Placeholder::make('status_display')
+            ->label('الحالة')
+            ->content(function (?Model $record): HtmlString {
+                $status = $record?->status instanceof InvoiceStatus
+                    ? $record->status
+                    : (InvoiceStatus::tryFrom((string) ($record?->status ?? '')) ?? InvoiceStatus::DRAFT);
+
+                return new HtmlString(Blade::render(
+                    '<x-filament::badge :color="$color" :icon="$icon">{{ $label }}</x-filament::badge>',
+                    [
+                        'color' => $status->getColor(),
+                        'icon' => $status->getIcon(),
+                        'label' => $status->getLabel(),
+                    ]
+                ));
+            });
     }
 
     /**
