@@ -23,7 +23,12 @@ class OrderPolicy
      */
     public function view(User $user, Order $order): bool
     {
-        return $user->can('view_order');
+        if ($user->can('view_order')) {
+            return true;
+        }
+
+        return $user->isDriver
+            && $order->driverTask()->where('driver_id', $user->id)->exists();
     }
 
     /**

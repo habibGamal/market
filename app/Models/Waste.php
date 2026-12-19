@@ -74,7 +74,7 @@ class Waste extends Model
             ->info('رقم الإذن', $this->id)
             ->info('تاريخ الإذن', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
             ->total($this->total)
             ->itemHeaders(['المنتج', 'عدد العبوات', 'عدد القطع', 'السعر', 'الإجمالي', 'تاريخ الانتاج'])
             ->items($this->items->map(function ($item) {

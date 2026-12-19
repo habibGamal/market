@@ -92,6 +92,13 @@
             word-break: break-word;
         }
 
+        .summary-row {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 0.8mm;
+            font-size: 8pt;
+        }
+
         .total {
             font-weight: bold;
             margin-top: 1.5mm;
@@ -236,12 +243,29 @@
         @endif
 
         <!-- Total Section -->
-        @if ($template->getTotal())
+        @if ($template->getTotal() !== null)
             <div class="divider"></div>
-            <div class="total">
-                <span>المجموع الكلي:</span>
-                <span>{{ number_format(ceil($template->getTotal()), 0) }}</span>
-            </div>
+            @if ($template->hasDiscount())
+                @if ($template->getSubtotal() !== null)
+                    <div class="summary-row">
+                        <span>الإجمالي قبل الخصم:</span>
+                        <span>{{ $template->formatAmount($template->getSubtotal()) }}</span>
+                    </div>
+                @endif
+                <div class="summary-row">
+                    <span>الخصم:</span>
+                    <span>-{{ $template->formatAmount($template->getDiscount()) }}</span>
+                </div>
+                <div class="total">
+                    <span>الصافي:</span>
+                    <span>{{ number_format((ceil(round((float) $template->getTotal(), 2)) ?: 0), 0) }}</span>
+                </div>
+            @else
+                <div class="total">
+                    <span>المجموع الكلي:</span>
+                    <span>{{ number_format((ceil(round((float) $template->getTotal(), 2)) ?: 0), 0) }}</span>
+                </div>
+            @endif
         @endif
 
         <div class="divider"></div>

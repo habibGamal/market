@@ -67,7 +67,7 @@ class IssueNote extends Model
             ->info('رقم الاذن', $this->id)
             ->info('تاريخ الاذن', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
             ->info('الملاحظات', $this->notes ?? '-')
             ->total($this->total)
             ->itemHeaders(['العلامة التجارية', 'المنتج', 'عدد العبوات', 'عدد القطع', 'تاريخ الانتاج', 'المخزون الحالي'])
