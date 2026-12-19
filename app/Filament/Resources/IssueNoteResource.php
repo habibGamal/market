@@ -232,6 +232,7 @@ class IssueNoteResource extends InvoiceResource implements HasShieldPermissions
             'delete',
             'delete_any',
             'show_costs',
+            'print_draft',
         ];
     }
 

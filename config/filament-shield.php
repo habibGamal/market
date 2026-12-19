@@ -91,6 +91,7 @@ return [
             'InvoicesReportResource',
             'OrdersByAreasReportResource',
             'OrdersByCustomersReportResource',
+            'CustomerWithdrawalsReportResource',
             'OrdersReportResource',
             'ProductExpirationReportResource',
             'ProductsReportResource',

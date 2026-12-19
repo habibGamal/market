@@ -111,6 +111,38 @@ class Order extends Model
             $this->created_at->startOfDay()->lt(now('Africa/Cairo')->startOfDay());
     }
 
+    public function scopeTodayPreMidnight($query, ?Carbon $asOfUtc = null)
+    {
+        $cairoStartOfDayUtc = ($asOfUtc ? $asOfUtc->copy()->setTimezone('Africa/Cairo') : now('Africa/Cairo'))
+            ->startOfDay()
+            ->utc();
+
+        $query->whereNull('issue_note_id')
+            ->where('status', OrderStatus::PENDING)
+            ->where('created_at', '>=', $cairoStartOfDayUtc);
+
+        if ($asOfUtc !== null) {
+            $query->where('created_at', '<=', $asOfUtc->copy()->utc());
+        }
+
+        return $query;
+    }
+
+    public function getIsPreMidnightDraftEligibleAttribute(): bool
+    {
+        if (! is_null($this->issue_note_id) || $this->status !== OrderStatus::PENDING) {
+            return false;
+        }
+
+        if ($this->created_at === null) {
+            return false;
+        }
+
+        $cairoStartOfDayUtc = now('Africa/Cairo')->startOfDay()->utc();
+
+        return $this->created_at->copy()->utc()->gte($cairoStartOfDayUtc);
+    }
+
     protected function netTotal(): Attribute
     {
         return Attribute::make(
