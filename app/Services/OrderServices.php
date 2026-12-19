@@ -91,21 +91,35 @@ class OrderServices
         return DB::transaction(function () use ($order, $items) {
             $cancelledItems = collect();
             foreach ($items as $itemData) {
-                $orderItemId = $itemData['order_item_id'];
+                $orderItemId = $itemData['order_item_id'] ?? ($itemData['order_item'] ?? null)?->id;
                 $orderItem = $order->items()->findOrFail($orderItemId);
                 $orderItem->load('product');  // Ensure product is loaded
 
+                $packetsToCancel = (int) ($itemData['packets_quantity'] ?? 0);
+                $piecesToCancel = (int) ($itemData['piece_quantity'] ?? 0);
+
+                if ($packetsToCancel < 0 || $piecesToCancel < 0) {
+                    throw new \Exception('لا يمكن إلغاء كمية سالبة للمنتج ' . $orderItem->product->name);
+                }
+
+                if ($packetsToCancel > $orderItem->packets_quantity || $piecesToCancel > $orderItem->piece_quantity) {
+                    throw new \Exception(
+                        'لا يمكن إلغاء كمية أكبر من المتاحة للمنتج ' . $orderItem->product->name
+                        . '. الكمية المتاحة: ' . $orderItem->packets_quantity . ' عبوة و ' . $orderItem->piece_quantity . ' قطعة'
+                    );
+                }
+
                 // Undo stock reservation for cancelled quantities
-                $totalPiecesToUndo = ($itemData['packets_quantity'] * $orderItem->product->packet_to_piece) + $itemData['piece_quantity'];
+                $totalPiecesToUndo = ($packetsToCancel * $orderItem->product->packet_to_piece) + $piecesToCancel;
                 $this->stockServices->undoReserve($orderItem->product, $totalPiecesToUndo);
 
                 // Create the cancelled item record
                 $cancelledItem = $order->cancelledItems()->create([
                     'product_id' => $itemData['product_id'],
-                    'packets_quantity' => $itemData['packets_quantity'],
+                    'packets_quantity' => $packetsToCancel,
                     'packet_price' => $itemData['packet_price'],
                     'packet_cost' => $orderItem->packet_cost,
-                    'piece_quantity' => $itemData['piece_quantity'],
+                    'piece_quantity' => $piecesToCancel,
                     'piece_price' => $itemData['piece_price'],
                     'officer_id' => auth()->id(),
                     'notes' => $itemData['notes'] ?? null
@@ -113,8 +127,8 @@ class OrderServices
                 $cancelledItems->push($cancelledItem);
 
                 // Update the original order item quantities
-                $newPacketsQuantity = $orderItem->packets_quantity - $itemData['packets_quantity'];
-                $newPieceQuantity = $orderItem->piece_quantity - $itemData['piece_quantity'];
+                $newPacketsQuantity = $orderItem->packets_quantity - $packetsToCancel;
+                $newPieceQuantity = $orderItem->piece_quantity - $piecesToCancel;
 
                 // Remove order item if both quantities are zero
                 if ($newPacketsQuantity == 0 && $newPieceQuantity == 0) {
@@ -128,7 +142,7 @@ class OrderServices
             }
 
             // check if all items are cancelled update order status to cancelled , unassign the driver
-            if ($order->items->count() == 0) {
+            if ($order->items()->count() == 0) {
                 $order->update(['status' => OrderStatus::CANCELLED]);
                 $order->driverTask()->delete();
             }
