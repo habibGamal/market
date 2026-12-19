@@ -14,9 +14,11 @@ import {
     LogOut,
     FileText,
     HelpCircle,
+    Star,
 } from "lucide-react";
 import { Link, usePage, router } from "@inertiajs/react";
 import React from "react";
+import type { PageProps } from "@/types";
 import { FallbackImage } from "../ui/fallback-image";
 
 interface NavLink {
@@ -53,6 +55,12 @@ const navLinks: NavLink[] = [
         requiresAuth: true,
     },
     {
+        href: "/profile/points",
+        label: "نقاطي",
+        icon: <Star className="h-5 w-5" />,
+        requiresAuth: true,
+    },
+    {
         href: "/support",
         label: "الدعم والمساعدة",
         icon: <HelpCircle className="h-5 w-5" />,
@@ -78,7 +86,7 @@ const navLinks: NavLink[] = [
 ];
 
 export function TopNavigation() {
-    const { auth, appIcon } = usePage().props;
+    const { auth, appIcon } = usePage<PageProps<{ appIcon?: string | null }>>().props;
     const [isOpen, setIsOpen] = React.useState(false);
 
     const handleLogout = () => {
@@ -96,7 +104,6 @@ export function TopNavigation() {
         }
         return !link.requiresAuth;
     });
-    console.log(appIcon)
     return (
         <div className="fixed top-0 left-0 right-0 z-50 bg-white border-b">
             <div className="container flex items-center mx-auto justify-between p-4">
@@ -168,6 +175,24 @@ export function TopNavigation() {
                                 <h2 className="text-lg font-semibold text-primary-900">
                                     القائمة الرئيسية
                                 </h2>
+                                {auth.user && (
+                                    <Link
+                                        href="/profile/points"
+                                        onClick={handleLinkClick}
+                                        className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary-500 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-primary-600 transition-colors"
+                                    >
+                                        <Star className="h-4 w-4 fill-current" />
+                                        <span>
+                                            {Math.max(
+                                                0,
+                                                Math.round(
+                                                    Number(auth.user.rating_points ?? 0)
+                                                )
+                                            ).toLocaleString("en-US")}{" "}
+                                            نقطة
+                                        </span>
+                                    </Link>
+                                )}
                             </div>
                             <div className="py-4">
                                 {filteredNavLinks.map((link) => (

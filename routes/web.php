@@ -120,6 +120,7 @@ Route::middleware(['auth:customer'])->group(function () {
     Route::delete('/cart', [CartController::class, 'empty'])->name('cart.empty');
     // Profile Routes
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::get('/profile/points', [ProfileController::class, 'points'])->name('profile.points');
     Route::get('/profile/personal-info', [ProfileController::class, 'editPersonalInfo'])->name('profile.personal-info');
     Route::post('/profile/update-personal-info', [ProfileController::class, 'updatePersonalInfo'])->name('profile.update-personal-info');
     Route::get('/profile/change-password', [ProfileController::class, 'editPassword'])->name('profile.change-password');

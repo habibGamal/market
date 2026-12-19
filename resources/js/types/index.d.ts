@@ -42,6 +42,7 @@ export interface User {
     location?: string;
     whatsapp?: string;
     business_type_id?: number;
+    rating_points: number;
 }
 
 export interface Category {
@@ -250,4 +251,54 @@ export interface Notification {
     date: string;
     isRead: boolean;
     data?: NotificationData;
+}
+
+export interface PointsSummary {
+    base_percent: number;
+    max_percent: number;
+    active_rules_count: number;
+    brand_rules_count: number;
+    category_rules_count: number;
+}
+
+export interface RatingPointsRuleDisplay {
+    id: number;
+    ruleable_id: number;
+    name: string;
+    image: string | null;
+    points_percent: number;
+    description: string | null;
+    starts_at: string | null;
+    ends_at: string | null;
+    href: string;
+}
+
+export interface PointsCalculationRules {
+    base_percent: number;
+    brands: RatingPointsRuleDisplay[];
+    categories: RatingPointsRuleDisplay[];
+}
+
+export type PointsTransactionType =
+    | "order_earned"
+    | "order_cancelled"
+    | "order_returned"
+    | "return_removed"
+    | "manual_adjustment";
+
+export interface PointsTransaction {
+    id: number;
+    type: PointsTransactionType;
+    type_label: string;
+    points: number;
+    balance_before: number;
+    balance_after: number;
+    order_id: number | null;
+    description: string | null;
+    created_at: string | null;
+}
+
+export interface PointsStats {
+    total_earned: number;
+    total_deducted: number;
 }

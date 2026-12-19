@@ -24,7 +24,14 @@ class OrderItem extends Model
         'piece_price',
         'order_id',
         'total',
-        'profit'
+        'profit',
+        'points_percent',
+        'earned_points',
+    ];
+
+    protected $casts = [
+        'points_percent' => 'decimal:2',
+        'earned_points' => 'integer',
     ];
 
     public function order(): BelongsTo

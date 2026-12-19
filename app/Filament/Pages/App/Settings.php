@@ -3,6 +3,7 @@
 namespace App\Filament\Pages\App;
 
 use App\Enums\SettingKey;
+use App\Filament\Resources\RatingPointsRuleResource;
 use App\Models\Setting;
 use BezhanSalleh\FilamentShield\Traits\HasPageShield;
 use Filament\Actions\Action;
@@ -17,6 +18,7 @@ use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\HtmlString;
 
 class Settings extends Page
 {
@@ -103,7 +105,20 @@ class Settings extends Page
                                         ->maxValue(100)
                                         ->step(0.01)
                                         ->suffix('%')
-                                        ->required(),
+                                        ->required()
+                                        ->helperText(function () {
+                                            $base = 'النسبة الافتراضية للنقاط عند عدم وجود قاعدة مخصصة للعلامة التجارية أو الفئة.';
+
+                                            if (RatingPointsRuleResource::canViewAny()) {
+                                                $url = e(RatingPointsRuleResource::getUrl('index'));
+
+                                                return new HtmlString(
+                                                    $base . ' <a href="' . $url . '" class="text-primary-600 underline hover:text-primary-700">إدارة قواعد نقاط الفئات والعلامات التجارية</a>'
+                                                );
+                                            }
+
+                                            return $base;
+                                        }),
 
                                     Toggle::make(SettingKey::STOP_SELLING->value)
                                         ->label(SettingKey::STOP_SELLING->getLabel())

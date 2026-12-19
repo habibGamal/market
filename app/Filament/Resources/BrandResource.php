@@ -61,6 +61,7 @@ class BrandResource extends Resource implements HasShieldPermissions
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('ratingPointsRule'))
             ->headerActions([
                 ExportAction::make()
                     ->exporter(BrandExporter::class),
@@ -75,6 +76,13 @@ class BrandResource extends Resource implements HasShieldPermissions
                 Tables\Columns\ToggleColumn::make('is_active')
                     ->label('نشط')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('ratingPointsRule.points_percent')
+                    ->label('نسبة النقاط')
+                    ->formatStateUsing(fn ($state): string => $state !== null ? number_format((float) $state, 2) . '%' : 'افتراضي')
+                    ->badge()
+                    ->color(fn ($state): string => $state === null ? 'gray' : ((float) $state === 0.0 ? 'danger' : 'success'))
+                    ->placeholder('افتراضي')
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('تاريخ الإنشاء')
                     ->dateTime()

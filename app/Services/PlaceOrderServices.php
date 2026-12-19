@@ -83,15 +83,30 @@ class PlaceOrderServices
             // Get or create today's order
             $order = $this->getOrCreateTodayOrder($cart->customer_id);
 
-            // Add items to order
-            $this->orderServices->addOrderItems($order, $cartItems);
+            // Add items to order and capture touched items for delta points snapshotting
+            $touchedOrderItems = $this->orderServices->addOrderItems($order, $cartItems);
 
             // Order Validation & Evaluation
             $skipIfAdmins = in_array(auth()->user()->id, [1, 2, 3,4]);
             $this->orderEvaluation($order, $skipIfAdmins);
 
-            // add points to the customer based on total cart (as total order is accumilative)
-            $this->customerPointsService->addPoints($order->customer, $recalculatedTotal);
+            // Award points for the newly added cart deltas using resolved brand/category/global rules
+            $touchedOrderItems->loadMissing('product');
+            $touchedEntries = [];
+            foreach ($touchedOrderItems->values() as $index => $orderItem) {
+                $cartItem = $cartItems[$index] ?? null;
+                $deltaTotal = $cartItem
+                    ? (($cartItem['packets_quantity'] ?? 0) * ($cartItem['packet_price'] ?? 0))
+                        + (($cartItem['piece_quantity'] ?? 0) * ($cartItem['piece_price'] ?? 0))
+                    : (float) $orderItem->total;
+
+                $touchedEntries[] = [
+                    'order_item' => $orderItem,
+                    'delta_total' => (float) $deltaTotal,
+                ];
+            }
+
+            $this->customerPointsService->awardPointsForOrderItems($order, $touchedEntries);
 
             // Clean up cart
             $this->cartService->emptyCart($cart);
@@ -133,6 +148,15 @@ class PlaceOrderServices
         $preview = [];
         try {
             DB::transaction(function () use ($cart, &$preview) {
+                // Snapshot cart items before placeOrder empties the cart so merged orders show delta points.
+                $cart->loadMissing('items.product');
+                $cartPointsSnapshot = $cart->items->map(fn ($item) => [
+                    'product' => $item->product,
+                    'product_id' => $item->product_id,
+                    'total' => ($item->packets_quantity * $item->product->packet_price)
+                        + ($item->piece_quantity * $item->product->piece_price),
+                ])->all();
+
                 // Run the actual placeOrder logic to get real calculations
                 $order = $this->placeOrder($cart);
 
@@ -153,7 +177,8 @@ class PlaceOrderServices
                     'subtotal' => (float) $order->total,
                     'discount' => $order->discount,
                     'total' => $order->netTotal,
-                    'applied_offers' => $order->offers
+                    'applied_offers' => $order->offers,
+                    'estimated_points' => $this->customerPointsService->calculatePointsForItems($cartPointsSnapshot)['total_points'],
                 ];
 
                 // Force a rollback by throwing an exception
