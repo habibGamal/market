@@ -90,6 +90,7 @@ class OrderServices
     {
         return DB::transaction(function () use ($order, $items) {
             $cancelledItems = collect();
+            $cancelledSnapshots = [];
             foreach ($items as $itemData) {
                 $orderItemId = $itemData['order_item_id'] ?? ($itemData['order_item'] ?? null)?->id;
                 $orderItem = $order->items()->findOrFail($orderItemId);
@@ -108,6 +109,11 @@ class OrderServices
                         . '. الكمية المتاحة: ' . $orderItem->packets_quantity . ' عبوة و ' . $orderItem->piece_quantity . ' قطعة'
                     );
                 }
+
+                // Snapshot original points metadata before decrementing or deleting the order item.
+                $orderItemPointsPercent = $orderItem->points_percent;
+                $orderItemEarnedPoints = $orderItem->earned_points;
+                $orderItemTotalBefore = (float) $orderItem->total;
 
                 // Undo stock reservation for cancelled quantities
                 $totalPiecesToUndo = ($packetsToCancel * $orderItem->product->packet_to_piece) + $piecesToCancel;
@@ -131,7 +137,8 @@ class OrderServices
                 $newPieceQuantity = $orderItem->piece_quantity - $piecesToCancel;
 
                 // Remove order item if both quantities are zero
-                if ($newPacketsQuantity == 0 && $newPieceQuantity == 0) {
+                $isFullCancel = ($newPacketsQuantity == 0 && $newPieceQuantity == 0);
+                if ($isFullCancel) {
                     $orderItem->delete();
                 } else {
                     $orderItem->update([
@@ -139,6 +146,16 @@ class OrderServices
                         'piece_quantity' => $newPieceQuantity
                     ]);
                 }
+
+                $cancelledSnapshots[] = [
+                    'cancelled_item' => $cancelledItem,
+                    'order_item' => $isFullCancel ? null : $orderItem,
+                    'order_item_points_percent' => $orderItemPointsPercent,
+                    'order_item_earned_points' => $orderItemEarnedPoints,
+                    'order_item_total_before' => $orderItemTotalBefore,
+                    'cancelled_total' => (float) $cancelledItem->total,
+                    'is_full_cancel' => $isFullCancel,
+                ];
             }
 
             // check if all items are cancelled update order status to cancelled , unassign the driver
@@ -147,9 +164,8 @@ class OrderServices
                 $order->driverTask()->delete();
             }
 
-            // remove points from the customer
-            $totalCancelledItems = $cancelledItems->sum('total');
-            $this->customerPointsService->removePoints($order->customer, $totalCancelledItems);
+            // Deduct points using snapshotted rates and exact remainder on full cancellation.
+            $this->customerPointsService->deductPointsForCancelledItems($order, $cancelledSnapshots);
 
             $this->updateOrderTotal($order);
         });
@@ -166,17 +182,20 @@ class OrderServices
     {
         return DB::transaction(function () use ($order, $items) {
             $returnItems = [];
+            $returnMeta = [];
             foreach ($items as $itemData) {
                 $orderItem = $itemData['order_item'];
 
-                // Get total previously returned quantities for this item
+                // Get total previously returned quantities and deducted points for this item
                 $previousReturns = $order->returnItems()
                     ->where('product_id', $itemData['product_id'])
-                    ->selectRaw('SUM(packets_quantity) as total_packets, SUM(piece_quantity) as total_pieces')
+                    ->selectRaw('COALESCE(SUM(packets_quantity), 0) as total_packets, COALESCE(SUM(piece_quantity), 0) as total_pieces, COALESCE(SUM(deducted_points), 0) as total_deducted_points')
                     ->first();
 
-                $availablePackets = $orderItem->packets_quantity - ($previousReturns->total_packets ?? 0);
-                $availablePieces = $orderItem->piece_quantity - ($previousReturns->total_pieces ?? 0);
+                $prevPackets = (int) ($previousReturns->total_packets ?? 0);
+                $prevPieces = (int) ($previousReturns->total_pieces ?? 0);
+                $availablePackets = $orderItem->packets_quantity - $prevPackets;
+                $availablePieces = $orderItem->piece_quantity - $prevPieces;
 
                 if ($itemData['packets_quantity'] > $availablePackets || $itemData['piece_quantity'] > $availablePieces) {
                     throw new \Exception('الكمية المطلوبة للإرجاع غير متوفرة للمنتج ' . $orderItem->product->name . '. الكمية المتاحة: ' . $availablePackets . ' باكيت و ' . $availablePieces . ' قطعة');
@@ -194,12 +213,28 @@ class OrderServices
                     'status' => $itemData['status'] ?? ReturnOrderStatus::PENDING,
                     'driver_id' => $itemData['driver_id'] ?? null
                 ];
+
+                $returnMeta[] = [
+                    'order_item_points_percent' => $orderItem->points_percent,
+                    'order_item_earned_points' => $orderItem->earned_points,
+                    'order_item_total' => (float) $orderItem->total,
+                    'previously_deducted_points' => (int) ($previousReturns->total_deducted_points ?? 0),
+                    'is_final_return' => ($prevPackets + (int) $itemData['packets_quantity'] === (int) $orderItem->packets_quantity)
+                        && ($prevPieces + (int) $itemData['piece_quantity'] === (int) $orderItem->piece_quantity),
+                ];
             }
             $returnItemsRecords = $order->returnItems()->createMany($returnItems);
 
-            // remove points from the customer
-            $totalRecentReturns = $returnItemsRecords->sum('total');
-            $this->customerPointsService->removePoints($order->customer, $totalRecentReturns);
+            $returnSnapshots = [];
+            foreach ($returnItemsRecords->values() as $index => $returnItem) {
+                $returnSnapshots[] = array_merge($returnMeta[$index], [
+                    'return_item' => $returnItem,
+                    'return_total' => (float) $returnItem->total,
+                ]);
+            }
+
+            // Deduct points using snapshotted rates and previously deducted totals per product.
+            $this->customerPointsService->deductPointsForReturnedItems($order, $returnSnapshots);
 
             return $returnItemsRecords;
         });
@@ -215,9 +250,20 @@ class OrderServices
     public function removeReturnItems(Order $order, Collection $returnItems): void
     {
         DB::transaction(function () use ($order, $returnItems) {
-            $order
+            $records = $order
                 ->returnItems()
                 ->whereIn('id', $returnItems->pluck('id'))
+                ->get();
+
+            if ($records->isEmpty()) {
+                return;
+            }
+
+            $this->customerPointsService->restorePointsForRemovedReturns($order, $records);
+
+            $order
+                ->returnItems()
+                ->whereIn('id', $records->pluck('id'))
                 ->delete();
         });
     }

@@ -46,6 +46,16 @@ class ItemsRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('total')
                     ->label('الإجمالي')
                     ->money('EGP'),
+                Tables\Columns\TextColumn::make('points_percent')
+                    ->label('نسبة النقاط')
+                    ->formatStateUsing(fn ($state): string => $state !== null ? number_format((float) $state, 2) . '%' : '-')
+                    ->placeholder('-')
+                    ->toggleable(),
+                Tables\Columns\TextColumn::make('earned_points')
+                    ->label('النقاط المكتسبة')
+                    ->numeric()
+                    ->placeholder('-')
+                    ->toggleable(),
             ])
             ->bulkActions([
                 CancelOrderItemsBulkAction::make()

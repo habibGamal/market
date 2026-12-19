@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 #[ObservedBy(\App\Observers\ImageCleanupObserver::class)]
@@ -29,6 +30,11 @@ class Brand extends Model
     public function products()
     {
         return $this->hasMany(Product::class);
+    }
+
+    public function ratingPointsRule(): MorphOne
+    {
+        return $this->morphOne(RatingPointsRule::class, 'ruleable');
     }
 
     public function getActivitylogOptions(): \Spatie\Activitylog\LogOptions
