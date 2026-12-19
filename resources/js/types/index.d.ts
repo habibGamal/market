@@ -154,6 +154,7 @@ export interface Order {
     id: number;
     status: string;
     total: number;
+    returns_total?: number;
     net_total: number;
     discount: number;
     offers: Offer[];

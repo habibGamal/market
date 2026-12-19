@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
         //     'password' => 'review_password',
         // ]);
         $this->call([
+            SettingsSeeder::class,
             UserSeeder::class,
             // ProductSeeder::class,
             // ShieldSeeder::class,

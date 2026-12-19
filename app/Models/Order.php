@@ -111,12 +111,28 @@ class Order extends Model
             $this->created_at->startOfDay()->lt(now('Africa/Cairo')->startOfDay());
     }
 
+    protected function returnsTotal(): Attribute
+    {
+        return Attribute::make(
+            get: function (): float {
+                if ($this->relationLoaded('returnItems')) {
+                    return (float) $this->returnItems->sum('total');
+                }
+
+                if (array_key_exists('returns_total', $this->attributes)) {
+                    return (float) ($this->attributes['returns_total'] ?? 0);
+                }
+
+                return (float) $this->returnItems()->sum('total');
+            }
+        );
+    }
+
     protected function netTotal(): Attribute
     {
         return Attribute::make(
             get: function () {
-                $totalReturns = $this->returnItems->sum('total');
-                return $this->total - $totalReturns - $this->discount;
+                return $this->total - $this->returns_total - $this->discount;
             }
         );
     }

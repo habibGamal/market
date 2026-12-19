@@ -109,10 +109,10 @@ class SectionService
 
         // Using a subquery approach to first get trending product IDs
         $trendingProductsSubquery = DB::table('products')
-            ->select(
-                'products.id',
-                DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) /
-                DATEDIFF("' . $endDate->format('Y-m-d') . '", "' . $startDate->format('Y-m-d') . '") as trend_score')
+            ->select('products.id')
+            ->selectRaw(
+                'SUM(order_items.packets_quantity + (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END)) / GREATEST(DATEDIFF(?, ?), 1) as trend_score',
+                [$endDate->format('Y-m-d'), $startDate->format('Y-m-d')]
             )
             ->join('order_items', 'products.id', '=', 'order_items.product_id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')

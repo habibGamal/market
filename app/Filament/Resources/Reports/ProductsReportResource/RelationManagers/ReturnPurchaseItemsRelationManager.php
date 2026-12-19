@@ -29,15 +29,16 @@ class ReturnPurchaseItemsRelationManager extends RelationManager
     {
         return $table
             ->modifyQueryUsing(function ($query) {
-                return $query->whereHas('returnPurchaseInvoice', function ($query) {
-                    $query->whereHas('issueNote', function ($query) {
-                        $query->where('status', InvoiceStatus::CLOSED);
-                    });
+                return $query->with(['returnPurchaseInvoice.supplier'])
+                    ->whereHas('returnPurchaseInvoice', function ($query) {
+                        $query->whereHas('issueNote', function ($query) {
+                            $query->where('status', InvoiceStatus::CLOSED);
+                        });
 
-                    if ($this->start && $this->end) {
-                        $query->whereBetween('created_at', [$this->start, $this->end]);
-                    }
-                });
+                        if ($this->start && $this->end) {
+                            $query->whereBetween('created_at', [$this->start, $this->end]);
+                        }
+                    });
             })
             ->columns([
                 Tables\Columns\TextColumn::make('returnPurchaseInvoice.id')
@@ -63,7 +64,20 @@ class ReturnPurchaseItemsRelationManager extends RelationManager
                     ->sortable(),
                 Tables\Columns\TextColumn::make('returnPurchaseInvoice.supplier.name')
                     ->label('المورد')
-                    ->sortable(),
+                    ->placeholder('-')
+                    ->searchable()
+                    ->sortable()
+                    ->url(function ($record): ?string {
+                        $supplier = $record->returnPurchaseInvoice?->supplier;
+                        if (! $supplier || ! \App\Filament\Resources\SupplierResource::canView($supplier)) {
+                            return null;
+                        }
+
+                        return \App\Filament\Resources\SupplierResource::getUrl('view', [
+                            'record' => $supplier,
+                        ]);
+                    })
+                    ->openUrlInNewTab(),
                 Tables\Columns\TextColumn::make('returnPurchaseInvoice.status')
                     ->label('الحالة')
                     ->badge()

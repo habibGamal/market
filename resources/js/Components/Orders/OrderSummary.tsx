@@ -4,13 +4,18 @@ import { Separator } from "@/Components/ui/separator";
 interface OrderSummaryProps {
     total: number;
     netTotal: number;
+    returnsTotal?: number;
     hasReturns: boolean;
     discount?: number;
     offers?: Array<{ id: number; name: string }>;
 }
 
-export function OrderSummary({ total, netTotal, hasReturns, discount, offers }: OrderSummaryProps) {
-    const returnsAmount = total - netTotal;
+export function OrderSummary({ total, netTotal, returnsTotal, hasReturns, discount, offers }: OrderSummaryProps) {
+    // Prefer server-calculated returnsTotal so offer discount is not folded into returns (Bug M3)
+    const returnsAmount =
+        returnsTotal !== undefined
+            ? Number(returnsTotal)
+            : Math.max(0, Number(total) - Number(netTotal) - Number(discount ?? 0));
 
     return (
         <Card>
@@ -24,7 +29,7 @@ export function OrderSummary({ total, netTotal, hasReturns, discount, offers }: 
                         <span>{Number(total).toFixed(2)} ج.م</span>
                     </div>
 
-                    {discount && discount > 0 && (
+                    {Number(discount ?? 0) > 0 && (
                         <div className="flex justify-between text-sm text-green-600">
                             <span>الخصم</span>
                             <span>- {Number(discount).toFixed(2)} ج.م</span>

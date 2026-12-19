@@ -45,6 +45,10 @@ class OrderResource extends Resource implements HasShieldPermissions
                         TextEntry::make('total')
                             ->label('المجموع')
                             ->money('EGP'),
+                        TextEntry::make('returns_total')
+                            ->label('قيمة المرتجعات')
+                            ->money('EGP')
+                            ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null),
                         TextEntry::make('netTotal')
                             ->label('الصافي')
                             ->money('EGP')
@@ -120,6 +124,10 @@ class OrderResource extends Resource implements HasShieldPermissions
                             ->select(\DB::raw('COUNT(DISTINCT products.brand_id)'));
                     }
                 ])
+                    ->addSelect([
+                        'returns_total' => \App\Models\ReturnOrderItem::selectRaw('COALESCE(SUM(total), 0)')
+                            ->whereColumn('order_id', 'orders.id'),
+                    ])
                     ->with('returnItems');
             })
             ->columns([
@@ -144,12 +152,22 @@ class OrderResource extends Resource implements HasShieldPermissions
                     ->label('المجموع')
                     ->money('EGP')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('returns_total')
+                    ->label('قيمة المرتجعات')
+                    ->money('EGP')
+                    ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null)
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query->orderBy('returns_total', $direction);
+                    }),
                 Tables\Columns\TextColumn::make('netTotal')
                     ->label('الصافي')
                     ->money('EGP')
                     ->tooltip('إجمالي الطلب بعد خصم المرتجعات والخصومات')
                     ->sortable(query: function (Builder $query, string $direction): Builder {
-                        return $query->orderByRaw("(total - discount) {$direction}");
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        return $query->orderByRaw(
+                            "(orders.total - COALESCE((SELECT SUM(total) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0) - orders.discount) {$dir}"
+                        );
                     }),
                 Tables\Columns\TextColumn::make('brands_count')
                     ->label('عدد الشركات')

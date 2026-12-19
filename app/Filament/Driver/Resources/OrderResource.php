@@ -96,6 +96,14 @@ class OrderResource extends Resource
                                 ->weight('bold')
                                 ->color('success')
                                 ->formatSateUsingLabelPrefix(),
+                            Tables\Columns\TextColumn::make('returns_total')
+                                ->label('قيمة المرتجعات')
+                                ->money('egp')
+                                ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : 'gray')
+                                ->sortable(query: function (Builder $query, string $direction): Builder {
+                                    return $query->orderBy('returns_total', $direction);
+                                })
+                                ->formatSateUsingLabelPrefix(),
                             Tables\Columns\TextColumn::make('netTotal')
                                 ->label('الصافي')
                                 ->money('egp')
@@ -143,6 +151,10 @@ class OrderResource extends Resource
                             ->label('المجموع')
                             ->money('EGP')
                             ->color('green'),
+                        TextEntry::make('returns_total')
+                            ->label('قيمة المرتجعات')
+                            ->money('EGP')
+                            ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null),
                         TextEntry::make('net_total')
                             ->label('الصافي')
                             ->money('EGP')
@@ -194,6 +206,12 @@ class OrderResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
+            ->select('orders.*')
+            ->addSelect([
+                'returns_total' => \App\Models\ReturnOrderItem::selectRaw('COALESCE(SUM(total), 0)')
+                    ->whereColumn('order_id', 'orders.id'),
+            ])
+            ->with('returnItems')
             ->whereHas('driverTask', function ($query) {
                 $query->where('driver_id', auth()->id());
             });

@@ -16,6 +16,8 @@ class ReceiptNoteItemsExporter extends Exporter
         return [
             ExportColumn::make('receiptNote.id')
                 ->label('رقم إذن الاستلام'),
+            ExportColumn::make('receiptNote.purchaseInvoice.supplier.name')
+                ->label('المورد'),
             ExportColumn::make('product.name')
                 ->label('المنتج'),
             ExportColumn::make('packets_quantity')

@@ -6,10 +6,16 @@ use App\Models\DriverTask;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Exporter;
 use Filament\Actions\Exports\Models\Export;
+use Illuminate\Database\Eloquent\Builder;
 
 class DriversReportTasksExporter extends Exporter
 {
     protected static ?string $model = DriverTask::class;
+
+    public static function modifyQuery(Builder $query): Builder
+    {
+        return $query->with(['order.returnItems', 'order.customer', 'assismentOfficer']);
+    }
 
     public static function getColumns(): array
     {
@@ -22,6 +28,9 @@ class DriversReportTasksExporter extends Exporter
                 ->label('اسم العميل'),
             ExportColumn::make('order.total')
                 ->label('اجمالي الطلب')
+                ->formatStateUsing(fn ($state) => $state ? number_format($state, 2) . ' EGP' : '0.00 EGP'),
+            ExportColumn::make('order.returns_total')
+                ->label('قيمة المرتجعات')
                 ->formatStateUsing(fn ($state) => $state ? number_format($state, 2) . ' EGP' : '0.00 EGP'),
             ExportColumn::make('order.netTotal')
                 ->label('صافي اجمالي الطلب')
