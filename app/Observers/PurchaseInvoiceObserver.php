@@ -19,15 +19,27 @@ class PurchaseInvoiceObserver
      */
     public function creating(PurchaseInvoice $purchaseInvoice): void
     {
+        if (! array_key_exists('items', $purchaseInvoice->getAttributes())) {
+            $purchaseInvoice->total ??= 0;
+
+            return;
+        }
+
         $purchaseInvoice->total = collect($purchaseInvoice->items)->sum(function ($item) {
             // Get the product to access packet_to_piece
-            $product = \App\Models\Product::find($item['product_id']);
-            $packetsQuantity = $item['packets_quantity'] ?? 0;
-            $pieceQuantity = $item['piece_quantity'] ?? 0;
-            $packetCost = $item['packet_cost'] ?? 0;
+            $product = \App\Models\Product::find($item['product_id'] ?? null);
+            if (! $product) {
+                return 0;
+            }
 
-            // Calculate total using the new formula: (packets_quantity + piece_quantity / packet_to_piece) * packet_cost
-            $totalPackets = $packetsQuantity + ($pieceQuantity / $product->packet_to_piece);
+            $packetsQuantity = (float) ($item['packets_quantity'] ?? 0);
+            $pieceQuantity = (float) ($item['piece_quantity'] ?? 0);
+            $packetCost = (float) ($item['packet_cost'] ?? 0);
+            $packetToPiece = max(1, (int) $product->packet_to_piece);
+
+            // Calculate total using formula: (packets_quantity + piece_quantity / packet_to_piece) * packet_cost
+            $totalPackets = $packetsQuantity + ($pieceQuantity / $packetToPiece);
+
             return $totalPackets * $packetCost;
         });
         unset($purchaseInvoice->items);

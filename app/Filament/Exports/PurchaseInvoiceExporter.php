@@ -19,6 +19,14 @@ class PurchaseInvoiceExporter extends Exporter
                 ->label('رقم الفاتورة'),
             ExportColumn::make('total')
                 ->label('المجموع'),
+            ExportColumn::make('items_sum_packets_quantity')
+                ->label('إجمالي العبوات')
+                ->sum('items', 'packets_quantity')
+                ->formatStateUsing(fn ($state): int => (int) ($state ?? 0)),
+            ExportColumn::make('items_sum_piece_quantity')
+                ->label('إجمالي القطع')
+                ->sum('items', 'piece_quantity')
+                ->formatStateUsing(fn ($state): int => (int) ($state ?? 0)),
             ExportColumn::make('raw_status')
                 ->label('الحالة'),
             ExportColumn::make('officer.name')

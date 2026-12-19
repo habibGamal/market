@@ -79,7 +79,8 @@ class PurchaseInvoice extends Model
             ->info('تاريخ التنفيذ', $this->execution_date ? $this->execution_date->format('Y-m-d') : '-')
             ->info('تاريخ الدفع', $this->payment_date ? $this->payment_date->format('Y-m-d') : '-')
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
+            ->info('إجمالي العبوات', $this->formatted_total_packets)
             ->total($this->total)
             ->itemHeaders(['المنتج', 'عدد العبوات', 'عدد القطع', 'السعر', 'الإجمالي'])
             ->items($this->items->map(function ($item) {
@@ -91,6 +92,59 @@ class PurchaseInvoice extends Model
                     $item->total,
                 ];
             })->toArray());
+    }
+
+    public function getTotalPacketsAttribute(): int
+    {
+        if ($this->relationLoaded('items')) {
+            return (int) $this->items->sum('packets_quantity');
+        }
+
+        if (array_key_exists('items_sum_packets_quantity', $this->attributes)) {
+            return (int) ($this->attributes['items_sum_packets_quantity'] ?? 0);
+        }
+
+        return (int) $this->items()->sum('packets_quantity');
+    }
+
+    public function getTotalPiecesAttribute(): int
+    {
+        if ($this->relationLoaded('items')) {
+            return (int) $this->items->sum('piece_quantity');
+        }
+
+        if (array_key_exists('items_sum_piece_quantity', $this->attributes)) {
+            return (int) ($this->attributes['items_sum_piece_quantity'] ?? 0);
+        }
+
+        return (int) $this->items()->sum('piece_quantity');
+    }
+
+    public function getTotalEquivalentPacketsAttribute(): float
+    {
+        $this->loadMissing('items.product');
+
+        $total = $this->items->sum(function ($item): float {
+            $packetsQuantity = (float) ($item->packets_quantity ?? 0);
+            $pieceQuantity = (float) ($item->piece_quantity ?? 0);
+            $packetToPiece = max(1, (int) ($item->product?->packet_to_piece ?? 1));
+
+            return $packetsQuantity + ($pieceQuantity / $packetToPiece);
+        });
+
+        return round((float) $total, 2);
+    }
+
+    public function getFormattedTotalPacketsAttribute(): string
+    {
+        $packets = $this->total_packets;
+        $pieces = $this->total_pieces;
+
+        if ($pieces > 0) {
+            return "{$packets} عبوة و {$pieces} قطعة";
+        }
+
+        return "{$packets} عبوة";
     }
 
     public function getClosedAttribute()
