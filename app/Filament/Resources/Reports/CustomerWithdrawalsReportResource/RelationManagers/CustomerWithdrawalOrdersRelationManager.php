@@ -61,7 +61,11 @@ class CustomerWithdrawalOrdersRelationManager extends RelationManager
             ->modifyQueryUsing(function (Builder $query) use ($service): Builder {
                 $filters = $service->parseFilters($this->filterState, auth()->user());
 
-                return $service->applyOrdersLedgerToQuery($query->with('driver:id,name'), $filters);
+                // Qualify columns because Order::driver() is a HasOneThrough join against driver_tasks
+                return $service->applyOrdersLedgerToQuery(
+                    $query->with(['driver' => fn ($q) => $q->select('users.id', 'users.name')]),
+                    $filters
+                );
             })
             ->defaultSort('orders.created_at', 'desc')
             ->columns([
@@ -102,7 +106,7 @@ class CustomerWithdrawalOrdersRelationManager extends RelationManager
                     ->label('الخصم')
                     ->money('EGP')
                     ->sortable(),
-                TextColumn::make('returns_total')
+                TextColumn::make('ledger_returns_total')
                     ->label('المرتجعات')
                     ->money('EGP')
                     ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null)
@@ -113,13 +117,13 @@ class CustomerWithdrawalOrdersRelationManager extends RelationManager
                     ->tooltip('للعلم فقط — لا يُخصم من صافي المسحوبات')
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable(),
-                TextColumn::make('net_total')
+                TextColumn::make('ledger_net_total')
                     ->label('صافي المسحوبات')
                     ->money('EGP')
                     ->weight('bold')
                     ->color('success')
                     ->sortable(),
-                TextColumn::make('net_profit')
+                TextColumn::make('ledger_net_profit')
                     ->label('صافي الربح')
                     ->money('EGP')
                     ->visible($canViewProfits)

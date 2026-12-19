@@ -52,16 +52,16 @@ class CustomerWithdrawalOrdersExporter extends Exporter
             ExportColumn::make('effective_discount')
                 ->label('الخصم')
                 ->formatStateUsing(fn ($state): string => number_format((float) $state, 2, '.', '')),
-            ExportColumn::make('returns_total')
+            ExportColumn::make('ledger_returns_total')
                 ->label('المرتجعات')
                 ->formatStateUsing(fn ($state): string => number_format((float) $state, 2, '.', '')),
             ExportColumn::make('cancelled_total')
                 ->label('الملغى (للعلم فقط)')
                 ->formatStateUsing(fn ($state): string => number_format((float) $state, 2, '.', '')),
-            ExportColumn::make('net_total')
+            ExportColumn::make('ledger_net_total')
                 ->label('صافي المسحوبات')
                 ->formatStateUsing(fn ($state): string => number_format((float) $state, 2, '.', '')),
-            ExportColumn::make('net_profit')
+            ExportColumn::make('ledger_net_profit')
                 ->label('صافي الربح')
                 ->formatStateUsing(function ($state, Exporter $exporter): string {
                     if (! ($exporter instanceof self && $exporter->canViewProfits())) {

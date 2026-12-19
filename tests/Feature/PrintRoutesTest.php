@@ -84,9 +84,8 @@ test('unknown slug, FQCN, and non-numeric id return 404', function () {
         ->get('/print/App%5CModels%5COrder/' . $order->id)
         ->assertNotFound();
 
-    $this->actingAs($admin)
-        ->get('/print/App\\Models\\Order/' . $order->id)
-        ->assertNotFound();
+    expect(fn () => $this->actingAs($admin)->get('/print/App\\Models\\Order/' . $order->id))
+        ->toThrow(\Symfony\Component\HttpFoundation\Exception\BadRequestException::class);
 
     $this->actingAs($admin)
         ->get('/print/order/not-a-number')

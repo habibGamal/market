@@ -176,10 +176,10 @@
                             <td class="border px-2 py-1 text-center">{{ $service->formatQuantity((int) $order->net_packets_qty, (int) $order->net_pieces_qty) }}</td>
                             <td class="border px-2 py-1 text-center">{{ number_format((float) $order->gross_total, 2) }}</td>
                             <td class="border px-2 py-1 text-center">{{ number_format((float) $order->effective_discount, 2) }}</td>
-                            <td class="border px-2 py-1 text-center text-red-700">{{ number_format((float) $order->returns_total, 2) }}</td>
-                            <td class="border px-2 py-1 text-center font-bold text-green-800">{{ number_format((float) $order->net_total, 2) }}</td>
+                            <td class="border px-2 py-1 text-center text-red-700">{{ number_format((float) $order->ledger_returns_total, 2) }}</td>
+                            <td class="border px-2 py-1 text-center font-bold text-green-800">{{ number_format((float) $order->ledger_net_total, 2) }}</td>
                             @if ($canViewProfits)
-                                <td class="border px-2 py-1 text-center">{{ number_format((float) $order->net_profit, 2) }}</td>
+                                <td class="border px-2 py-1 text-center">{{ number_format((float) $order->ledger_net_profit, 2) }}</td>
                             @endif
                         </tr>
                     @endforeach
@@ -189,10 +189,10 @@
                         <td colspan="5" class="border px-2 py-1.5 text-right">الإجمالي</td>
                         <td class="border px-2 py-1.5 text-center">{{ number_format($orders->sum(fn ($r) => (float) $r->gross_total), 2) }}</td>
                         <td class="border px-2 py-1.5 text-center">{{ number_format($orders->sum(fn ($r) => (float) $r->effective_discount), 2) }}</td>
-                        <td class="border px-2 py-1.5 text-center text-red-700">{{ number_format($orders->sum(fn ($r) => (float) $r->returns_total), 2) }}</td>
-                        <td class="border px-2 py-1.5 text-center text-green-900">{{ number_format($orders->sum(fn ($r) => (float) $r->net_total), 2) }}</td>
+                        <td class="border px-2 py-1.5 text-center text-red-700">{{ number_format($orders->sum(fn ($r) => (float) $r->ledger_returns_total), 2) }}</td>
+                        <td class="border px-2 py-1.5 text-center text-green-900">{{ number_format($orders->sum(fn ($r) => (float) $r->ledger_net_total), 2) }}</td>
                         @if ($canViewProfits)
-                            <td class="border px-2 py-1.5 text-center">{{ number_format($orders->sum(fn ($r) => (float) $r->net_profit), 2) }}</td>
+                            <td class="border px-2 py-1.5 text-center">{{ number_format($orders->sum(fn ($r) => (float) $r->ledger_net_profit), 2) }}</td>
                         @endif
                     </tr>
                 </tfoot>

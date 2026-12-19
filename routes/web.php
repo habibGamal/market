@@ -132,7 +132,7 @@ Route::middleware(['auth:customer'])->group(function () {
 });
 
 // Admin/User Routes
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth:web'])->group(function () {
     Route::get('/reports/central-cash-flow', function (\App\Services\Reports\CentralCashFlowService $service) {
         $data = $service->getCashFlowData();
         return view('reports.central_cash_flow', compact('data'));

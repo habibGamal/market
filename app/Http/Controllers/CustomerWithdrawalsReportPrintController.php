@@ -83,7 +83,8 @@ class CustomerWithdrawalsReportPrintController extends Controller
 
         $summary = $service->getCustomerPeriodSummary($customerModel, $filters);
         $orders = $service->getCustomerOrdersQuery($customerModel, $filters)
-            ->with('driver:id,name')
+            // Qualify columns because Order::driver() is a HasOneThrough join against driver_tasks
+            ->with(['driver' => fn ($q) => $q->select('users.id', 'users.name')])
             ->orderByDesc('orders.created_at')
             ->orderByDesc('orders.id')
             ->get();

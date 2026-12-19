@@ -55,7 +55,7 @@ class OrderServices
                 }
             }
             $this->updateOrderTotal($order);
-            return collect($createdItems);
+            return new \Illuminate\Database\Eloquent\Collection($createdItems);
         });
     }
 

@@ -25,7 +25,7 @@ use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Permission;
 
 beforeEach(function () {
-    Carbon::setTestNow(Carbon::create(2026, 1, 15, 18, 0, 0, 'Africa/Cairo'));
+    Carbon::setTestNow(Carbon::create(2026, 1, 15, 18, 0, 0, 'Africa/Cairo')->utc());
     $this->warehouse = Warehouse::factory()->create(['id' => 1]);
 });
 

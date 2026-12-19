@@ -24,7 +24,7 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Spatie\Permission\Models\Permission;
 
 beforeEach(function () {
-    Carbon::setTestNow(Carbon::create(2026, 1, 20, 12, 0, 0, 'Africa/Cairo'));
+    Carbon::setTestNow(Carbon::create(2026, 1, 20, 12, 0, 0, 'Africa/Cairo')->utc());
     $this->service = app(CustomerWithdrawalsReportService::class);
     $this->gov = Gov::factory()->create();
     $this->city = City::factory()->for($this->gov)->create();
@@ -185,7 +185,7 @@ test('prorates order discount accurately when brand filter is active and reconci
         ->and($summaryA['total_discounts'])->toBe(60.0)
         ->and($summaryA['net_withdrawals'])->toBe(540.0)
         ->and((float) $orderRowA->effective_discount)->toBe(60.0)
-        ->and((float) $orderRowA->net_total)->toBe(540.0)
+        ->and((float) $orderRowA->ledger_net_total)->toBe(540.0)
         ->and((float) $productRowA->prorated_discount)->toBe(60.0)
         ->and((float) $productRowA->net_total)->toBe(540.0);
 
@@ -266,7 +266,7 @@ test('respects Cairo timezone date boundaries and return_date_basis reconciliati
         'return_date_basis' => CustomerWithdrawalsReportService::BASIS_RETURN_DATE,
     ]);
     $summaryReturnBasis = $this->service->getCustomerPeriodSummary($customer, $returnDateBasis);
-    $ordersSum = $this->service->getCustomerOrdersQuery($customer, $returnDateBasis)->get()->sum(fn ($o) => (float) $o->net_total);
+    $ordersSum = $this->service->getCustomerOrdersQuery($customer, $returnDateBasis)->get()->sum(fn ($o) => (float) $o->ledger_net_total);
     $productsSum = $this->service->getCustomerProductsQuery($customer, $returnDateBasis)->get()->sum(fn ($p) => (float) $p->net_total);
 
     expect($summaryReturnBasis['gross_withdrawals'])->toBe(200.0)

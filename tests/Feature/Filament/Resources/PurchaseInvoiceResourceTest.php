@@ -21,11 +21,24 @@ use Spatie\Permission\Models\Permission;
 use function Pest\Livewire\livewire;
 
 beforeEach(function () {
-    DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-    DB::table('purchase_invoice_items')->truncate();
-    DB::table('purchase_invoices')->truncate();
-    DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     Storage::fake('public');
+
+    $permissions = [
+        'view_any_purchase::invoice',
+        'view_purchase::invoice',
+        'create_purchase::invoice',
+        'update_purchase::invoice',
+        'delete_purchase::invoice',
+        'delete_any_purchase::invoice',
+    ];
+
+    foreach ($permissions as $permission) {
+        Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
+    }
+
+    $user = User::factory()->create();
+    $user->givePermissionTo($permissions);
+    $this->actingAs($user);
 });
 
 it('can render the index page', function () {
@@ -168,6 +181,7 @@ it('can update a record', function () {
             'product_id' => $product1->id,
             'product_name' => $product1->name,
             'packets_quantity' => 5,
+            'piece_quantity' => 0,
             'packet_cost' => 100,
             'total' => 500,
         ],
@@ -175,6 +189,7 @@ it('can update a record', function () {
             'product_id' => $product2->id,
             'product_name' => $product2->name,
             'packets_quantity' => 3,
+            'piece_quantity' => 0,
             'packet_cost' => 200,
             'total' => 600,
         ]
@@ -258,6 +273,7 @@ it('correctly calculates totals', function () {
             'product_id' => $product1->id,
             'product_name' => $product1->name,
             'packets_quantity' => 5,
+            'piece_quantity' => 0,
             'packet_cost' => 100,
             'total' => 500,
         ],
@@ -265,6 +281,7 @@ it('correctly calculates totals', function () {
             'product_id' => $product2->id,
             'product_name' => $product2->name,
             'packets_quantity' => 3,
+            'piece_quantity' => 0,
             'packet_cost' => 200,
             'total' => 600,
         ]

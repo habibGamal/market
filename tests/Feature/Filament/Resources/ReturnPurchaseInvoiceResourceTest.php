@@ -33,7 +33,10 @@ beforeEach(function () {
     $user->givePermissionTo($permissions);
     $this->actingAs($user);
     $this->user = $user;
-    $this->warehouse = Warehouse::factory()->create();
+    $this->warehouse = Warehouse::query()->firstOrCreate(
+        ['id' => 1],
+        ['name' => 'Main Warehouse', 'address' => 'Test Address'],
+    );
 });
 
 it('exposes draft and close header actions and saves draft without closing or altering stock (T14)', function () {

@@ -296,7 +296,10 @@ class CustomerWithdrawalsReportService
      */
     public function getSummaryStats(Builder $summaryQuery): array
     {
-        $baseQuery = $summaryQuery->clone()->reorder()->limit(null)->offset(null)->toBase();
+        // Clear limit and offset directly because offset(null) compiles to OFFSET 0, which MariaDB 10.4 rejects in subqueries
+        $baseQuery = $summaryQuery->clone()->reorder()->toBase();
+        $baseQuery->limit = null;
+        $baseQuery->offset = null;
 
         $row = DB::query()
             ->fromSub($baseQuery, 'cw_summary')
@@ -468,14 +471,15 @@ class CustomerWithdrawalsReportService
         $query->select([
             'orders.*',
             DB::raw("{$grossSql} as gross_total"),
-            DB::raw("{$returnsSql} as returns_total"),
+            // Prefix with ledger_ so Order accessors (returnsTotal, netTotal, netProfit) do not shadow SQL expressions
+            DB::raw("{$returnsSql} as ledger_returns_total"),
             DB::raw("{$cancelledSql} as cancelled_total"),
             DB::raw('COALESCE(cw_oi.items_packets_qty, 0) - COALESCE(cw_ri.return_packets_qty, 0) as net_packets_qty'),
             DB::raw('COALESCE(cw_oi.items_pieces_qty, 0) - COALESCE(cw_ri.return_pieces_qty, 0) as net_pieces_qty'),
         ])
             ->selectRaw("({$effectiveDiscountSql}) as effective_discount", $inRangeBindings)
-            ->selectRaw("{$netTotalSql} as net_total", $inRangeBindings)
-            ->selectRaw("{$netProfitSql} as net_profit", $inRangeBindings)
+            ->selectRaw("{$netTotalSql} as ledger_net_total", $inRangeBindings)
+            ->selectRaw("{$netProfitSql} as ledger_net_profit", $inRangeBindings)
             ->leftJoinSub($oiSub, 'cw_oi', 'orders.id', '=', 'cw_oi.order_id')
             ->leftJoinSub($riSub, 'cw_ri', 'orders.id', '=', 'cw_ri.order_id')
             ->leftJoinSub($ciSub, 'cw_ci', 'orders.id', '=', 'cw_ci.order_id');
@@ -673,13 +677,13 @@ class CustomerWithdrawalsReportService
                     $this->formatQuantity((int) $order->net_packets_qty, (int) $order->net_pieces_qty),
                     number_format((float) $order->gross_total, 2, '.', ''),
                     number_format((float) $order->effective_discount, 2, '.', ''),
-                    number_format((float) $order->returns_total, 2, '.', ''),
+                    number_format((float) $order->ledger_returns_total, 2, '.', ''),
                     number_format((float) $order->cancelled_total, 2, '.', ''),
-                    number_format((float) $order->net_total, 2, '.', ''),
+                    number_format((float) $order->ledger_net_total, 2, '.', ''),
                 ];
 
                 if ($canViewProfits) {
-                    $row[] = number_format((float) $order->net_profit, 2, '.', '');
+                    $row[] = number_format((float) $order->ledger_net_profit, 2, '.', '');
                 }
 
                 $row[] = $order->notes ?? '';

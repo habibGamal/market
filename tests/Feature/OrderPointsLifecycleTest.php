@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\RatingPointsRule;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\OrderServices;
 use App\Services\PlaceOrderServices;
 use App\Services\StockServices;
@@ -19,6 +20,10 @@ use Illuminate\Support\Facades\Cache;
 
 beforeEach(function () {
     Cache::flush();
+    Warehouse::query()->firstOrCreate(
+        ['id' => 1],
+        ['name' => 'Main Warehouse', 'address' => 'Test Address'],
+    );
     settings()->set(SettingKey::RATING_POINTS_PERCENT, 1.0, 'float');
     settings()->set(SettingKey::MIN_TOTAL_ORDER, 0, 'float');
     settings()->set(SettingKey::STOP_SELLING, false, 'boolean');
