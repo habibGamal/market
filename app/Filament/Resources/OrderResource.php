@@ -221,6 +221,74 @@ class OrderResource extends Resource implements HasShieldPermissions
                 Tables\Actions\ViewAction::make(),
             ])
             ->headerActions([
+                Tables\Actions\Action::make('printPreMidnightDraft')
+                    ->label('مسودة إذن صرف (قبل منتصف الليل)')
+                    ->icon('heroicon-o-printer')
+                    ->color('warning')
+                    ->visible(function (): bool {
+                        $user = auth()->user();
+
+                        return (bool) $user && (
+                            $user->can('print_draft_issue::note')
+                            || $user->can('create_issue::note')
+                            || $user->can('view_any_issue::note')
+                        );
+                    })
+                    ->modalHeading('طباعة مسودة إذن صرف قبل منتصف الليل')
+                    ->modalDescription('لا تقوم هذه المسودة بخصم المخزون أو تغيير حالة الطلبات.')
+                    ->modalSubmitActionLabel('فتح المسودة للطباعة')
+                    ->form([
+                        Forms\Components\Select::make('area_ids')
+                            ->label('المناطق')
+                            ->multiple()
+                            ->searchable()
+                            ->preload()
+                            ->options(function (): array {
+                                $user = auth()->user();
+                                $query = \App\Models\Area::query()->orderBy('name');
+                                $userAreaIds = $user?->areas()->pluck('areas.id')->all() ?? [];
+
+                                if (! empty($userAreaIds)) {
+                                    $query->whereIn('id', $userAreaIds);
+                                }
+
+                                return $query->pluck('name', 'id')->all();
+                            })
+                            ->helperText('اتركه فارغاً لتضمين جميع المناطق المتاحة لك'),
+                        Forms\Components\Select::make('brand_ids')
+                            ->label('العلامات التجارية')
+                            ->multiple()
+                            ->searchable()
+                            ->preload()
+                            ->options(fn (): array => \App\Models\Brand::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->helperText('اتركه فارغاً لتضمين جميع العلامات التجارية'),
+                        Forms\Components\TimePicker::make('cutoff_time')
+                            ->label('وقت القطع (بتوقيت القاهرة)')
+                            ->seconds(false)
+                            ->helperText('اتركه فارغاً لتضمين جميع طلبات اليوم حتى لحظة الطباعة'),
+                    ])
+                    ->action(function (array $data, $livewire): void {
+                        $params = array_filter([
+                            'area_ids' => ! empty($data['area_ids']) ? array_values($data['area_ids']) : null,
+                            'brand_ids' => ! empty($data['brand_ids']) ? array_values($data['brand_ids']) : null,
+                            'cutoff_time' => filled($data['cutoff_time'] ?? null) ? $data['cutoff_time'] : null,
+                        ], fn ($value) => $value !== null);
+
+                        $url = route('issue-notes.pre-midnight-draft.print', $params);
+
+                        $livewire->js('window.open(' . \Illuminate\Support\Js::from($url) . ', "_blank");');
+
+                        Notification::make()
+                            ->title('تم تجهيز مسودة إذن الصرف للطباعة')
+                            ->body('إذا لم تُفتح نافذة الطباعة تلقائياً، استخدم الزر أدناه.')
+                            ->warning()
+                            ->actions([
+                                \Filament\Notifications\Actions\Action::make('openDraft')
+                                    ->label('فتح المسودة')
+                                    ->url($url, shouldOpenInNewTab: true),
+                            ])
+                            ->send();
+                    }),
                 Tables\Actions\ExportAction::make()
                     ->label('تصدير')
                     ->exporter(OrderExporter::class),
@@ -259,6 +327,75 @@ class OrderResource extends Resource implements HasShieldPermissions
                         ->requiresConfirmation()
                         ->modalHeading('تعيين مندوب تسليم للطلبات المحددة')
                         ->modalSubmitActionLabel('تعيين'),
+
+                    Tables\Actions\BulkAction::make('printPreMidnightDraftBulk')
+                        ->label('طباعة مسودة إذن صرف للمحدد')
+                        ->icon('heroicon-o-printer')
+                        ->color('warning')
+                        ->visible(function (): bool {
+                            $user = auth()->user();
+
+                            return (bool) $user && (
+                                $user->can('print_draft_issue::note')
+                                || $user->can('create_issue::note')
+                                || $user->can('view_any_issue::note')
+                            );
+                        })
+                        ->action(function ($records, $livewire): void {
+                            $eligibleIds = $records
+                                ->filter(fn (Order $order) => $order->isPreMidnightDraftEligible)
+                                ->pluck('id')
+                                ->map(fn ($id) => (int) $id)
+                                ->unique()
+                                ->values()
+                                ->all();
+
+                            if (empty($eligibleIds)) {
+                                Notification::make()
+                                    ->title('لا توجد طلبات مؤهلة للطباعة كمسودة')
+                                    ->body('يجب أن تكون الطلبات المحددة من اليوم (بتوقيت القاهرة)، بحالة قيد الانتظار، وبدون إذن صرف.')
+                                    ->danger()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $skippedCount = $records->count() - count($eligibleIds);
+
+                            if (count($eligibleIds) > 100) {
+                                $token = (string) \Illuminate\Support\Str::uuid();
+                                \Illuminate\Support\Facades\Cache::put(
+                                    \App\Http\Controllers\DraftIssueNotePrintController::CACHE_PREFIX . $token,
+                                    [
+                                        'orders' => $eligibleIds,
+                                        'user_id' => auth()->id(),
+                                    ],
+                                    now()->addMinutes(30)
+                                );
+                                $url = route('issue-notes.pre-midnight-draft.print', ['token' => $token]);
+                            } else {
+                                $url = route('issue-notes.pre-midnight-draft.print', ['orders' => implode(',', $eligibleIds)]);
+                            }
+
+                            $livewire->js('window.open(' . \Illuminate\Support\Js::from($url) . ', "_blank");');
+
+                            $body = 'تم تجهيز المسودة لعدد ' . count($eligibleIds) . ' طلب.';
+                            if ($skippedCount > 0) {
+                                $body .= ' تم استبعاد ' . $skippedCount . ' طلب غير مؤهل.';
+                            }
+
+                            Notification::make()
+                                ->title('تم تجهيز مسودة إذن الصرف للطباعة')
+                                ->body($body)
+                                ->warning()
+                                ->actions([
+                                    \Filament\Notifications\Actions\Action::make('openDraft')
+                                        ->label('فتح المسودة')
+                                        ->url($url, shouldOpenInNewTab: true),
+                                ])
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
 
                     Tables\Actions\BulkAction::make('createIssueNote')
                         ->label('إنشاء اذن صرف')

@@ -236,6 +236,7 @@ class CustomerResource extends Resource implements HasShieldPermissions
             'delete_any',
             'view_report_cart_items',
             'view_report_orders',
+            'view_report_customer_withdrawals',
             'view_profits',
         ];
     }

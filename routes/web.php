@@ -140,6 +140,16 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/print/{type}/{id}', [PrintController::class, 'show'])->whereNumber('id')->name('print');
     Route::get('/print-pdf/{type}/{id}', [PrintController::class, 'pdf'])->whereNumber('id')->name('print.pdf');
 
+    Route::get('/issue-notes/pre-midnight-draft/print', \App\Http\Controllers\DraftIssueNotePrintController::class)
+        ->name('issue-notes.pre-midnight-draft.print');
+
+    Route::get('/reports/customer-withdrawals/print', [\App\Http\Controllers\CustomerWithdrawalsReportPrintController::class, 'index'])
+        ->name('reports.customer-withdrawals.print');
+
+    Route::get('/reports/customer-withdrawals/{customer}/print', [\App\Http\Controllers\CustomerWithdrawalsReportPrintController::class, 'customer'])
+        ->whereNumber('customer')
+        ->name('reports.customer-withdrawals.customer.print');
+
 });
 
 Route::get('/notify', function (NotificationService $notificationService) {
