@@ -79,22 +79,24 @@ class ProductsReportResource extends Resource implements HasShieldPermissions
                     ->label('الفئة')
                     ->searchable()
                     ->sortable(),
-                TextColumn::make('order_items_sum_piece_quantity')
+                TextColumn::make('order_items_sum_total_packets')
                     ->label('كمية المبيعات')
-                    ->formatStateUsing(function ($state, Product $record) {
-                        $packets = $state / $record->packet_to_piece;
-                        return "{$state} قطعة = {$packets} عبوة";
-                    })
+                    ->formatStateUsing(fn ($state, Product $record): string => static::formatMovementQuantity(
+                        (float) ($state ?? 0),
+                        (float) ($record->order_items_sum_piece_quantity ?? 0),
+                        $record
+                    ))
                     ->color('success')
                     ->icon('heroicon-s-arrow-trending-up')
                     ->iconPosition(IconPosition::After)
                     ->sortable(),
-                TextColumn::make('return_order_items_sum_piece_quantity')
+                TextColumn::make('return_order_items_sum_total_packets')
                     ->label('كمية المرتجعات')
-                    ->formatStateUsing(function ($state, Product $record) {
-                        $packets = $state / $record->packet_to_piece;
-                        return "{$state} قطعة = {$packets} عبوة";
-                    })
+                    ->formatStateUsing(fn ($state, Product $record): string => static::formatMovementQuantity(
+                        (float) ($state ?? 0),
+                        (float) ($record->return_order_items_sum_piece_quantity ?? 0),
+                        $record
+                    ))
                     ->color('danger')
                     ->icon('heroicon-s-arrow-trending-down')
                     ->iconPosition(IconPosition::After)
@@ -205,6 +207,23 @@ class ProductsReportResource extends Resource implements HasShieldPermissions
             'index' => Pages\ListProductsReports::route('/'),
             'view' => Pages\ViewProductsReport::route('/{record}'),
         ];
+    }
+
+    public static function formatMovementQuantity(float $packets, float $totalPieces, Product $record): string
+    {
+        $rounded = round($packets, 2);
+        $formattedPackets = number_format($rounded, 2, '.', ',');
+
+        if (str_contains($formattedPackets, '.')) {
+            $formattedPackets = rtrim(rtrim($formattedPackets, '0'), '.');
+        }
+
+        if ($record->can_sell_pieces) {
+            $formattedPieces = number_format($totalPieces, 0, '.', ',');
+            return "{$formattedPackets} عبوة ({$formattedPieces} قطعة)";
+        }
+
+        return "{$formattedPackets} عبوة";
     }
 
     public static function getPermissionPrefixes(): array

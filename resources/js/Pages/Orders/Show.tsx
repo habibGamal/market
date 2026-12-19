@@ -48,6 +48,7 @@ export default function OrderShow({ order }: Props) {
                     <OrderSummary
                         total={order.total}
                         netTotal={order.net_total}
+                        returnsTotal={order.returns_total}
                         hasReturns={order.return_items.length > 0}
                         discount={order.discount}
                         offers={order.offers}

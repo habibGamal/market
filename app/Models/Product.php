@@ -39,6 +39,8 @@ class Product extends Model
     protected $casts = [
         'before_discount' => 'array',
         'expiration_unit' => ExpirationUnit::class,
+        'can_sell_pieces' => 'boolean',
+        'packet_to_piece' => 'integer',
     ];
 
     protected $appends = [

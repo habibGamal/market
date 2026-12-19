@@ -24,7 +24,7 @@ class OrderController extends Controller
     {
         $customer = auth('customer')->user();
         $orders = Order::where('customer_id', $customer->id)
-            ->with(['items.product'])
+            ->with(['items.product', 'returnItems'])
             ->orderByDesc('created_at')
             ->paginate(10)
             ->through(function ($order) {
@@ -32,6 +32,7 @@ class OrderController extends Controller
                     'id' => $order->id,
                     'total' => $order->total,
                     'discount' => $order->discount,
+                    'returns_total' => $order->returns_total,
                     'net_total' => $order->net_total,
                     'status' => $order->status,
                     'created_at' => $order->created_at,
@@ -81,6 +82,7 @@ class OrderController extends Controller
             'offers'
         ])
             ->append([
+                'returns_total',
                 'net_total',
             ])
         ;

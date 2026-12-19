@@ -15,6 +15,12 @@ class DailyReportStats extends BaseWidget
 
     protected static ?string $pollingInterval = null;
 
+    public static function canView(): bool
+    {
+        // Hidden together with DailyReportResource per T16
+        return false;
+    }
+
 
     public $date;
 

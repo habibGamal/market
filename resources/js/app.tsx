@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { registerSW } from "./register";
 import { MainLayout } from "./Layouts/MainLayout";
 import axios from "axios";
-const appName = import.meta.env.VITE_APP_NAME || "Laravel";
+const appName = import.meta.env.VITE_APP_NAME || "Sindbad";
 
 registerSW();
 

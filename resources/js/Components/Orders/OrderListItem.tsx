@@ -44,6 +44,11 @@ export function OrderListItem({ order }: OrderListItemProps) {
                                 <div className="font-medium text-secondary-900">
                                     {Number(order.net_total).toFixed(2)} ج.م
                                 </div>
+                                {Number(order.returns_total ?? 0) > 0 && (
+                                    <div className="text-xs text-red-600">
+                                        مرتجعات: {Number(order.returns_total).toFixed(2)} ج.م
+                                    </div>
+                                )}
                             </div>
                             <ChevronLeft className="h-5 w-5 text-secondary-400 ms-2" />
                         </div>

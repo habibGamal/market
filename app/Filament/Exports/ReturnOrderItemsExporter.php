@@ -16,6 +16,8 @@ class ReturnOrderItemsExporter extends Exporter
         return [
             ExportColumn::make('order.id')
                 ->label('رقم الطلب'),
+            ExportColumn::make('order.customer.name')
+                ->label('اسم العميل'),
             ExportColumn::make('product.name')
                 ->label('المنتج'),
             ExportColumn::make('packets_quantity')

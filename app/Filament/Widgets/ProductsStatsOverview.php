@@ -41,8 +41,7 @@ class ProductsStatsOverview extends BaseWidget
     protected function getStats(): array
     {
 
-        if (empty($this->tableFilters['report_filter'])) {
-
+        if (empty($this->tableFilters['report_filter']['start_date']) || empty($this->tableFilters['report_filter']['end_date'])) {
             $startDate = now()->startOfMonth()->startOfDay();
             $endDate = now()->endOfDay();
         } else {
@@ -137,19 +136,41 @@ class ProductsStatsOverview extends BaseWidget
         }
 
         $trendData = $this->getProductTrend($data->product_id ?? null);
-        if(!auth()->user()->can('view_profits_product')){
+        if (! auth()->user()->can('view_profits_product')) {
             $data->total_profit = null;
         }
+
+        $displayQuantity = $this->formatPacketQuantity((float) ($data->total_packets ?? 0));
+        $quantityUnit = ! empty($data->packet_alter_name) ? $data->packet_alter_name : 'عبوة';
+
         return Stat::make($title, $data->product_name)
             ->description(
                 view('filament.pages.reports.badges', [
-                    'data' => $data
+                    'data' => $data,
+                    'displayQuantity' => $displayQuantity,
+                    'quantityUnit' => $quantityUnit,
                 ])
-
             )
             ->icon($icon)
             ->chart($trendData)
             ->color($color);
+    }
+
+    private function packetsSumSql(string $table = 'order_items'): string
+    {
+        return "SUM({$table}.packets_quantity + ({$table}.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END))";
+    }
+
+    private function formatPacketQuantity(float $packets): string
+    {
+        $rounded = round($packets, 2);
+        $formatted = number_format($rounded, 2, '.', ',');
+
+        if (str_contains($formatted, '.')) {
+            $formatted = rtrim(rtrim($formatted, '0'), '.');
+        }
+
+        return $formatted;
     }
 
     private function getProductTrend(?int $productId): array
@@ -158,12 +179,12 @@ class ProductsStatsOverview extends BaseWidget
             return [0, 0, 0, 0, 0, 0, 0];
         }
 
-        if (empty($this->filters)) {
+        if (empty($this->tableFilters['report_filter']['start_date']) || empty($this->tableFilters['report_filter']['end_date'])) {
             $startDate = now()->startOfMonth()->startOfDay();
             $endDate = now()->endOfDay();
         } else {
-            $startDate = Carbon::parse($this->filters['start_date']);
-            $endDate = Carbon::parse($this->filters['end_date']);
+            $startDate = Carbon::parse($this->tableFilters['report_filter']['start_date']);
+            $endDate = Carbon::parse($this->tableFilters['report_filter']['end_date']);
         }
 
         $trend = Trend::query(
@@ -175,7 +196,7 @@ class ProductsStatsOverview extends BaseWidget
             ->dateColumn('orders.created_at')
             ->between($startDate, $endDate)
             ->perDay()
-            ->sum('order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity')
+            ->sum('order_items.packets_quantity + (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END)')
         ;
         return $trend->map(fn(TrendValue $value) => $value->aggregate)->toArray();
     }
@@ -215,6 +236,11 @@ class ProductsStatsOverview extends BaseWidget
         return OrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql() . ' as total_packets'),
             DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
@@ -222,8 +248,16 @@ class ProductsStatsOverview extends BaseWidget
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->whereBetween('orders.created_at', [$startDate, $endDate])
-            ->groupBy('order_items.product_id', 'products.name', 'products.id')
-            ->orderByDesc('total_quantity')
+            ->groupBy(
+                'order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
+            )
+            ->orderByDesc('total_packets')
             ->first();
     }
 
@@ -232,6 +266,11 @@ class ProductsStatsOverview extends BaseWidget
         return OrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql() . ' as total_packets'),
             DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
@@ -239,7 +278,15 @@ class ProductsStatsOverview extends BaseWidget
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->whereBetween('orders.created_at', [$startDate, $endDate])
-            ->groupBy('order_items.product_id', 'products.name', 'products.id')
+            ->groupBy(
+                'order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
+            )
             ->orderByDesc('total_profit')
             ->first();
     }
@@ -249,6 +296,11 @@ class ProductsStatsOverview extends BaseWidget
         return OrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql() . ' as total_packets'),
             DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
@@ -256,8 +308,16 @@ class ProductsStatsOverview extends BaseWidget
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->whereBetween('orders.created_at', [$startDate, $endDate])
-            ->groupBy('order_items.product_id', 'products.name', 'products.id')
-            ->orderBy('total_quantity')
+            ->groupBy(
+                'order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
+            )
+            ->orderBy('total_packets')
             ->first();
     }
 
@@ -266,6 +326,11 @@ class ProductsStatsOverview extends BaseWidget
         return OrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql() . ' as total_packets'),
             DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
@@ -273,20 +338,37 @@ class ProductsStatsOverview extends BaseWidget
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->whereBetween('orders.created_at', [$startDate, $endDate])
-            ->groupBy('order_items.product_id', 'products.name', 'products.id')
+            ->groupBy(
+                'order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
+            )
             ->orderBy('total_profit')
             ->first();
     }
 
     private function getMostTrendingProduct(Carbon $startDate, Carbon $endDate)
     {
-
-        $trendPeriod = intval($endDate->diffInDays($startDate) * -0.3);
-        $trendStartDate = $endDate->copy()->subDays($trendPeriod);
+        // Guard against zero-day ranges such as "today" (Bug Q4)
+        $rangeDays = max(1, (int) abs($endDate->diffInDays($startDate)));
+        $trendDays = max(1, (int) ceil($rangeDays * 0.3));
+        $trendStartDate = $endDate->copy()->subDays($trendDays);
+        if ($trendStartDate->lt($startDate)) {
+            $trendStartDate = $startDate->copy();
+        }
 
         return OrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql() . ' as total_packets'),
             DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
@@ -294,10 +376,16 @@ class ProductsStatsOverview extends BaseWidget
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->whereBetween('orders.created_at', [$trendStartDate, $endDate])
-            ->groupBy('order_items.product_id', 'products.name', 'products.id')
-            ->orderByDesc(
-                DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) / DATEDIFF("' . $endDate->format('Y-m-d') . '", "' . $trendStartDate->format('Y-m-d') . '")')
+            ->groupBy(
+                'order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
             )
+            ->orderByRaw($this->packetsSumSql() . ' / ? DESC', [$trendDays])
             ->first();
     }
 
@@ -306,13 +394,26 @@ class ProductsStatsOverview extends BaseWidget
         return ReturnOrderItem::select(
             'products.name as product_name',
             'products.id as product_id',
+            'products.can_sell_pieces',
+            'products.packet_to_piece',
+            'products.packet_alter_name',
+            'products.piece_alter_name',
+            DB::raw($this->packetsSumSql('return_order_items') . ' as total_packets'),
             DB::raw('SUM(return_order_items.packets_quantity * products.packet_to_piece + return_order_items.piece_quantity) as total_quantity'),
             DB::raw('SUM(return_order_items.total) as total_value')
         )
             ->join('products', 'return_order_items.product_id', '=', 'products.id')
             ->whereBetween('return_order_items.created_at', [$startDate, $endDate])
-            ->groupBy('return_order_items.product_id', 'products.name', 'products.id')
-            ->orderByDesc('total_quantity')
+            ->groupBy(
+                'return_order_items.product_id',
+                'products.id',
+                'products.name',
+                'products.can_sell_pieces',
+                'products.packet_to_piece',
+                'products.packet_alter_name',
+                'products.piece_alter_name'
+            )
+            ->orderByDesc('total_packets')
             ->first();
     }
 }

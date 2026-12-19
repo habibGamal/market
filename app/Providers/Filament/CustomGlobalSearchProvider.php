@@ -30,6 +30,9 @@ class CustomGlobalSearchProvider implements GlobalSearchProvider
 
         $searchQuery = Str::lower($query);
         foreach (Filament::getResources() as $resource) {
+            if (! $resource::shouldRegisterNavigation() || ! $resource::canViewAny()) {
+                continue;
+            }
 
             $pluralModelLabel = Str::lower($resource::getPluralModelLabel());
 

@@ -22,18 +22,20 @@ class ProductsReportExporter extends Exporter
                 ->label('العلامة التجارية'),
             ExportColumn::make('category.name')
                 ->label('الفئة'),
-            ExportColumn::make('order_items_sum_piece_quantity')
+            ExportColumn::make('order_items_sum_total_packets')
                 ->label('كمية المبيعات')
-                ->state(function (Product $record): string {
-                    $packets = $record->order_items_sum_piece_quantity / $record->packet_to_piece;
-                    return "{$record->order_items_sum_piece_quantity} قطعة = {$packets} عبوة";
-                }),
-            ExportColumn::make('return_order_items_sum_piece_quantity')
+                ->state(fn (Product $record): string => \App\Filament\Resources\Reports\ProductsReportResource::formatMovementQuantity(
+                    (float) ($record->order_items_sum_total_packets ?? 0),
+                    (float) ($record->order_items_sum_piece_quantity ?? 0),
+                    $record
+                )),
+            ExportColumn::make('return_order_items_sum_total_packets')
                 ->label('كمية المرتجعات')
-                ->state(function (Product $record): string {
-                    $packets = $record->return_order_items_sum_piece_quantity / $record->packet_to_piece;
-                    return "{$record->return_order_items_sum_piece_quantity} قطعة = {$packets} عبوة";
-                }),
+                ->state(fn (Product $record): string => \App\Filament\Resources\Reports\ProductsReportResource::formatMovementQuantity(
+                    (float) ($record->return_order_items_sum_total_packets ?? 0),
+                    (float) ($record->return_order_items_sum_piece_quantity ?? 0),
+                    $record
+                )),
             ExportColumn::make('order_items_sum_total')
                 ->label('قيمة المبيعات')
                 ->formatStateUsing(fn ($state) => number_format($state, 2) . ' EGP'),

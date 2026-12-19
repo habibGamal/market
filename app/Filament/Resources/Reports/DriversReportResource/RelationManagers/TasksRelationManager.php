@@ -20,6 +20,7 @@ class TasksRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with(['order.returnItems', 'order.customer', 'assismentOfficer']))
             ->columns([
                 TextColumn::make('id')
                     ->label('رقم المهمة')
@@ -35,6 +36,10 @@ class TasksRelationManager extends RelationManager
                     ->label('اجمالي الطلب')
                     ->money('EGP')
                     ->sortable(),
+                TextColumn::make('order.returns_total')
+                    ->label('قيمة المرتجعات')
+                    ->money('EGP')
+                    ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null),
                 TextColumn::make('order.netTotal')
                     ->label('صافي اجمالي الطلب')
                     ->money('EGP')

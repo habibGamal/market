@@ -6,10 +6,16 @@ use App\Models\Order;
 use Filament\Actions\Exports\ExportColumn;
 use Filament\Actions\Exports\Exporter;
 use Filament\Actions\Exports\Models\Export;
+use Illuminate\Database\Eloquent\Builder;
 
 class OrdersReportExporter extends Exporter
 {
     protected static ?string $model = Order::class;
+
+    public static function modifyQuery(Builder $query): Builder
+    {
+        return $query->with(['items', 'returnItems', 'customer.area', 'driver']);
+    }
 
     public static function getColumns(): array
     {
@@ -40,6 +46,10 @@ class OrdersReportExporter extends Exporter
                 }),
             ExportColumn::make('total')
                 ->label('المجموع'),
+            ExportColumn::make('returns_total')
+                ->label('قيمة المرتجعات'),
+            ExportColumn::make('netTotal')
+                ->label('الصافي'),
             ExportColumn::make('status')
                 ->label('الحالة')
                 ->state(fn(Order $order) => $order->status->getLabel()),
