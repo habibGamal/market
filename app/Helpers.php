@@ -27,7 +27,7 @@ if (!function_exists('printAction')) {
             ->label('طباعة')
             ->icon('heroicon-o-printer')
             // ->url(fn() => route('print', ['model' => get_class($this->record), 'id' => $this->record->id]))
-            ->url(fn($record) => route('print', ['model' => get_class($record), 'id' => $record->id]))
+            ->url(fn($record) => route('print', ['type' => \App\Enums\PrintableModel::fromModel($record)->value, 'id' => $record->id]))
             ->openUrlInNewTab()
             ->visible(fn($record) => $record->items->count() > 0)
             ->color('gray');
@@ -40,7 +40,7 @@ if (!function_exists('printPdfAction')) {
         return $action
             ->label('طباعة PDF')
             ->icon('heroicon-o-document-text')
-            ->url(fn($record) => route('print.pdf', ['model' => get_class($record), 'id' => $record->id]))
+            ->url(fn($record) => route('print.pdf', ['type' => \App\Enums\PrintableModel::fromModel($record)->value, 'id' => $record->id]))
             ->openUrlInNewTab()
             ->visible(fn($record) => $record->items->count() > 0)
             ->color('primary');

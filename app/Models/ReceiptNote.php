@@ -76,7 +76,7 @@ class ReceiptNote extends Model
             ->info('رقم الاذن', $this->id)
             ->info('تاريخ الاذن', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
             ->total($this->total)
             ->itemHeaders(['المنتج', 'عدد العبوات', 'عدد القطع'])
             ->items($this->items->map(function ($item) {

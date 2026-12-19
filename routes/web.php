@@ -21,8 +21,7 @@ use Inertia\Inertia;
 use App\Models\User;
 use App\Notifications\Templates\OrderTemplate;
 use App\Services\NotificationService;
-use App\Services\PrintTemplateService;
-use Illuminate\Support\Facades\Gate;
+use App\Http\Controllers\PrintController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\BrandController;
 
@@ -138,17 +137,8 @@ Route::middleware(['auth'])->group(function () {
         return view('reports.central_cash_flow', compact('data'));
     })->name('reports.central-cash-flow');
 
-    Route::get('/print/{model}/{id}', function (string $model, $id, PrintTemplateService $service) {
-        $record = $model::findOrFail($id);
-        // Gate::authorize('view', $record);
-        return $service->printPage($record);
-    })->name('print');
-
-    Route::get('/print-pdf/{model}/{id}', function (string $model, $id, PrintTemplateService $service) {
-        $record = $model::findOrFail($id);
-        // Gate::authorize('view', $record);
-        return $service->printPagePdf($record);
-    })->name('print.pdf');
+    Route::get('/print/{type}/{id}', [PrintController::class, 'show'])->whereNumber('id')->name('print');
+    Route::get('/print-pdf/{type}/{id}', [PrintController::class, 'pdf'])->whereNumber('id')->name('print.pdf');
 
 });
 

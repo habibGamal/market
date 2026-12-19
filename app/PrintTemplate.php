@@ -16,6 +16,14 @@ class PrintTemplate
 
     protected $total = null;
 
+    protected ?float $subtotal = null;
+
+    protected ?float $discount = null;
+
+    protected bool $roundTotalUp = false;
+
+    protected string $currency = '';
+
     protected $itemHeaders = null;
 
     protected $items = null;
@@ -63,6 +71,70 @@ class PrintTemplate
     public function getTotal(): ?float
     {
         return $this->total;
+    }
+
+    public function getSubtotal(): ?float
+    {
+        return $this->subtotal;
+    }
+
+    public function getDiscount(): ?float
+    {
+        return $this->discount;
+    }
+
+    public function shouldRoundTotalUp(): bool
+    {
+        return $this->roundTotalUp;
+    }
+
+    public function getCurrency(): string
+    {
+        return $this->currency;
+    }
+
+    public function hasDiscount(): bool
+    {
+        return $this->discount !== null && $this->discount > 0;
+    }
+
+    public function getRoundedTotal(): ?float
+    {
+        if ($this->total === null) {
+            return null;
+        }
+
+        // Round to 2 decimals before ceiling so IEEE-754 noise like 50.00000000000001 stays 50
+        $rounded = ceil(round($this->total, 2));
+
+        return $rounded == 0.0 ? 0.0 : (float) $rounded;
+    }
+
+    public function getFormattedTotal(): ?string
+    {
+        if ($this->total === null) {
+            return null;
+        }
+
+        if ($this->roundTotalUp) {
+            $formatted = number_format($this->getRoundedTotal(), 0);
+
+            return $this->currency !== '' ? "{$formatted} {$this->currency}" : $formatted;
+        }
+
+        return $this->formatAmount($this->total);
+    }
+
+    public function formatAmount(float $amount, int $decimals = 2): string
+    {
+        $normalized = round($amount, $decimals);
+        if ($normalized == 0.0) {
+            $normalized = 0.0;
+        }
+
+        $formatted = number_format($normalized, $decimals);
+
+        return $this->currency !== '' ? "{$formatted} {$this->currency}" : $formatted;
     }
 
     public function getItemHeaders(): ?array
@@ -117,6 +189,30 @@ class PrintTemplate
         return $this;
     }
 
+    public function subtotal(?float $subtotal): static
+    {
+        $this->subtotal = $subtotal;
+        return $this;
+    }
+
+    public function discount(?float $discount): static
+    {
+        $this->discount = $discount;
+        return $this;
+    }
+
+    public function roundTotalUp(bool $roundTotalUp = true): static
+    {
+        $this->roundTotalUp = $roundTotalUp;
+        return $this;
+    }
+
+    public function currency(string $currency): static
+    {
+        $this->currency = $currency;
+        return $this;
+    }
+
     public function itemHeaders(array $headers)
     {
         $this->itemHeaders = $headers;
@@ -155,16 +251,16 @@ class PrintTemplate
         }
 
         // Validate standard items and headers
-        if ($this->itemHeaders && !$this->items) {
+        if ($this->itemHeaders !== null && $this->items === null) {
             throw new \Exception('Items are required when headers are provided');
         }
 
-        if ($this->items && !$this->itemHeaders) {
+        if ($this->items !== null && $this->itemHeaders === null) {
             throw new \Exception('Headers are required when items are provided');
         }
 
         // Only validate if both items and headers are present using the old method
-        if ($this->itemHeaders && $this->items && count($this->items) > 0) {
+        if ($this->itemHeaders !== null && $this->items !== null && count($this->items) > 0) {
             if (count($this->itemHeaders) !== count($this->items[0])) {
                 throw new \Exception('Headers and items must have the same length');
             }

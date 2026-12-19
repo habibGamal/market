@@ -79,7 +79,7 @@ class ReturnPurchaseInvoice extends Model
             ->info('رقم الفاتورة', $this->id)
             ->info('تاريخ الفاتورة', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
             ->total($this->total)
             ->itemHeaders(['المنتج', 'عدد العبوات', 'عدد القطع', 'السعر', 'الإجمالي', 'تاريخ الانتاج'])
             ->items($this->items->map(function ($item) {

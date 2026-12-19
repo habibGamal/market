@@ -187,6 +187,35 @@ class Order extends Model
         ];
     }
 
+    protected function getSortedItems(): \Illuminate\Support\Collection
+    {
+        return \App\Support\ArabicSorter::sortCollection(
+            $this->items,
+            fn ($item) => $item->product?->name ?? '',
+            fn ($item) => $item->id
+        );
+    }
+
+    /**
+     * Compute print totals so subtotal reconciles with displayed net item rows
+     * even when both returns and offer discounts apply.
+     *
+     * @return array{subtotal: float, discount: float, netTotal: float}
+     */
+    protected function getPrintTotals(): array
+    {
+        $totalReturns = (float) $this->returnItems->sum('total');
+        $subtotal = max(0.0, (float) $this->total - $totalReturns);
+        $discount = max(0.0, (float) $this->discount);
+        $netTotal = max(0.0, (float) $this->netTotal);
+
+        return [
+            'subtotal' => $subtotal,
+            'discount' => $discount,
+            'netTotal' => $netTotal,
+        ];
+    }
+
     public function printTemplate()
     {
         $this->loadMissing('items.product', 'customer', 'returnItems');
@@ -199,6 +228,9 @@ class Order extends Model
                     'packets_quantity' => $items->sum('packets_quantity')
                 ];
             });
+
+        $totals = $this->getPrintTotals();
+
         $template = printTemplate()
             ->title('طلب')
             ->info('رقم الطلب', $this->id)
@@ -207,12 +239,19 @@ class Order extends Model
             ->info('رقم الهاتف', $this->customer->phone)
             ->info('العنوان', $this->customer->address)
             ->info('الحالة', $this->status->getLabel())
-            ->total($this->netTotal)
+            ->total($totals['netTotal'])
+            ->roundTotalUp()
             ->footer(settings(SettingKey::ORDER_RECEIPT_FOOTER, '') ?? '')
             ->layout58mm();
 
-        // Add items with conditional headers
-        $this->items->each(function ($item) use ($template, $returnedItems) {
+        if ($totals['discount'] > 0) {
+            $template
+                ->subtotal($totals['subtotal'])
+                ->discount($totals['discount']);
+        }
+
+        // Add items sorted alphabetically with conditional headers
+        $this->getSortedItems()->each(function ($item) use ($template, $returnedItems) {
             $netQuantity = $this->calculateNetQuantity($item, $returnedItems);
             $itemData = [];
             $itemHeaders = [];
@@ -254,7 +293,7 @@ class Order extends Model
 
     public function printTemplatePdf()
     {
-        $this->loadMissing('items.product', 'customer', 'returnItems');
+        $this->loadMissing('items.product', 'customer.area', 'returnItems');
 
         // Get returned items by product_id for easy lookup
         $returnedItems = $this->returnItems->groupBy('product_id')
@@ -265,22 +304,33 @@ class Order extends Model
                 ];
             });
 
+        $totals = $this->getPrintTotals();
+
+        // Keep address as the 7th info row so it spans both columns in the 2-column RTL grid
         $template = printTemplate()
             ->title('فاتورة طلب')
             ->info('رقم الطلب', $this->id)
             ->info('تاريخ الطلب', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('اسم العميل', $this->customer->name)
             ->info('رقم الهاتف', $this->customer->phone)
+            ->info('حالة الطلب', $this->status->getLabel())
             ->info('المنطقة', $this->customer->area->name ?? '')
             ->info('العنوان', $this->customer->address)
-            ->info('حالة الطلب', $this->status->getLabel())
-            ->total($this->netTotal);
+            ->total($totals['netTotal'])
+            ->roundTotalUp()
+            ->currency('جنيه');
+
+        if ($totals['discount'] > 0) {
+            $template
+                ->subtotal($totals['subtotal'])
+                ->discount($totals['discount']);
+        }
 
         // Build table headers and rows
         $headers = ['المنتج', 'عبوات', 'سعر العبوة', 'قطع', 'سعر القطعة', 'الإجمالي'];
         $items = [];
 
-        $this->items->each(function ($item) use (&$items, $returnedItems) {
+        $this->getSortedItems()->each(function ($item) use (&$items, $returnedItems) {
             $netQuantity = $this->calculateNetQuantity($item, $returnedItems);
 
             // Only add items that haven't been fully returned

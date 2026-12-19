@@ -73,7 +73,7 @@ class StockCounting extends Model
             ->info('رقم الإذن', $this->id)
             ->info('تاريخ الإذن', $this->created_at->format('Y-m-d h:i:s A'))
             ->info('تاريخ اخر تحديث', $this->updated_at->format('Y-m-d h:i:s A'))
-            ->info('المسؤول', auth()->user()->name)
+            ->info('المسؤول', auth()->user()?->name ?? '-')
             ->total($this->total_diff)
             ->itemHeaders(['المنتج', 'الكمية القديمة (عبوات)', 'الكمية القديمة (قطع)', 'الكمية الجديدة (عبوات)', 'الكمية الجديدة (قطع)', 'السعر', 'الفرق', 'تاريخ الانتاج'])
             ->items($this->items->map(function ($item) {
