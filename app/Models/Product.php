@@ -118,7 +118,7 @@ class Product extends Model
 
     public function getIsNewAttribute(): bool
     {
-        return $this->created_at->diffInDays() < 7;
+        return $this->created_at !== null && $this->created_at->diffInDays() < 7;
     }
 
     public function getIsDealAttribute(): bool

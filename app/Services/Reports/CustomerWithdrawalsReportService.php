@@ -1103,6 +1103,7 @@ class CustomerWithdrawalsReportService
                 'products.brand_id',
                 'products.category_id',
                 'products.packet_to_piece',
+                'products.created_at',
                 DB::raw('brands.name as brand_name'),
                 DB::raw('categories.name as category_name'),
                 DB::raw('COALESCE(cw_p_items.orders_count, 0) as orders_count'),
