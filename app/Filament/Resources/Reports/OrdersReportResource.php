@@ -88,6 +88,25 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                 TextColumn::make('driver.name')
                     ->label('مندوب التسليم')
                     ->sortable(),
+                TextColumn::make('total')
+                    ->label('المجموع')
+                    ->money('EGP')
+                    ->sortable(),
+                TextColumn::make('returns_total')
+                    ->label('قيمة المرتجعات')
+                    ->money('EGP')
+                    ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null)
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query->orderBy('returns_total', $direction);
+                    }),
+                TextColumn::make('netTotal')
+                    ->label('الصافي')
+                    ->money('EGP')
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        $returnsTotalSql = 'COALESCE((SELECT SUM(total) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
+                        return $query->orderByRaw("(orders.total - {$returnsTotalSql} - orders.discount) {$dir}");
+                    }),
                 TextColumn::make('profit')
                     ->label('الربح')
                     ->money('EGP')
@@ -126,25 +145,6 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                         ");
                     })
                     ->visible(fn ()=> auth()->user()->can('view_profits_order', Order::class)),
-                TextColumn::make('total')
-                    ->label('المجموع')
-                    ->money('EGP')
-                    ->sortable(),
-                TextColumn::make('returns_total')
-                    ->label('قيمة المرتجعات')
-                    ->money('EGP')
-                    ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null)
-                    ->sortable(query: function (Builder $query, string $direction): Builder {
-                        return $query->orderBy('returns_total', $direction);
-                    }),
-                TextColumn::make('netTotal')
-                    ->label('الصافي')
-                    ->money('EGP')
-                    ->sortable(query: function (Builder $query, string $direction): Builder {
-                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
-                        $returnsTotalSql = 'COALESCE((SELECT SUM(total) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
-                        return $query->orderByRaw("(orders.total - {$returnsTotalSql} - orders.discount) {$dir}");
-                    }),
                 TextColumn::make('brands_count')
                     ->label('عدد الشركات')
                     ->sortable()

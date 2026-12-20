@@ -6,6 +6,8 @@ use App\Filament\Exports\DriversReportTasksExporter;
 use App\Filament\Exports\OrderExporter;
 use App\Filament\Exports\OrdersReportExporter;
 use App\Filament\Resources\OrderResource\Pages\ListOrders;
+use App\Filament\Resources\Reports\OrdersByCustomersReportResource\Pages\ViewOrdersByCustomersReport;
+use App\Filament\Resources\Reports\OrdersByCustomersReportResource\RelationManagers\OrdersRelationManager;
 use App\Filament\Resources\Reports\OrdersReportResource\Pages\ListOrdersReports;
 use App\Models\Customer;
 use App\Models\Order;
@@ -153,10 +155,11 @@ it('displays and sorts returns_total and netTotal safely in OrderResource and Or
         ->sortTable('netTotal', 'desc')
         ->assertSuccessful();
 
-    livewire(ListOrdersReports::class)
+    $ordersReportTest = livewire(ListOrdersReports::class)
         ->assertSuccessful()
         ->assertTableColumnExists('returns_total')
         ->assertTableColumnExists('notes')
+        ->assertSee('100.00')
         ->sortTable('returns_total', 'desc')
         ->assertSuccessful()
         ->sortTable('netTotal', 'desc')
@@ -164,6 +167,50 @@ it('displays and sorts returns_total and netTotal safely in OrderResource and Or
         ->sortTable('netProfit', 'desc')
         ->assertSuccessful()
         ->sortTable('net_profit_percent', 'desc')
+        ->assertSuccessful();
+
+    $columnNames = array_keys($ordersReportTest->instance()->getTable()->getColumns());
+    expect(array_search('returns_total', $columnNames, true))
+        ->toBeLessThan(array_search('profit', $columnNames, true));
+});
+
+it('displays and sorts returns_total accurately in OrdersByCustomers OrdersRelationManager', function () {
+    $customer = Customer::factory()->create();
+    $product = Product::factory()->create([
+        'packet_to_piece' => 10,
+        'packet_price' => 100,
+        'piece_price' => 10,
+        'packet_cost' => 80,
+    ]);
+
+    $order = Order::factory()->create([
+        'customer_id' => $customer->id,
+        'status' => OrderStatus::DELIVERED,
+        'total' => 1000,
+        'discount' => 50,
+    ]);
+
+    ReturnOrderItem::factory()->create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'packets_quantity' => 2,
+        'piece_quantity' => 0,
+        'packet_price' => 100,
+        'piece_price' => 10,
+        'packet_cost' => 80,
+        'status' => ReturnOrderStatus::PENDING,
+    ]);
+
+    livewire(OrdersRelationManager::class, [
+        'ownerRecord' => $customer,
+        'pageClass' => ViewOrdersByCustomersReport::class,
+    ])
+        ->assertSuccessful()
+        ->assertTableColumnExists('returns_total')
+        ->assertSee('200.00')
+        ->sortTable('returns_total', 'desc')
+        ->assertSuccessful()
+        ->sortTable('netTotal', 'desc')
         ->assertSuccessful();
 });
 

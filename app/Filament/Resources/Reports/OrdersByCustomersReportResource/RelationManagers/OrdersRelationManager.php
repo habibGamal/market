@@ -21,7 +21,7 @@ class OrdersRelationManager extends RelationManager
     {
         return $table
             ->modifyQueryUsing(function (Builder $query) {
-                $query->addSelect([
+                $query->select('orders.*')->addSelect([
                     'items_profit' => \App\Models\OrderItem::selectRaw('COALESCE(SUM(profit), 0)')
                         ->whereColumn('order_id', 'orders.id'),
                     'returns_total' => \App\Models\ReturnOrderItem::selectRaw('COALESCE(SUM(total), 0)')

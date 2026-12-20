@@ -115,6 +115,16 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
         );
     }
 
+    public function getHeading(): string
+    {
+        return 'تفاصيل مسحوبات العميل';
+    }
+
+    public function getSubheading(): ?string
+    {
+        return $this->record?->name;
+    }
+
     protected function getHeaderActions(): array
     {
         return [
@@ -124,7 +134,10 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                 ->color('gray')
                 ->fillForm(fn (): array => $this->getRawFilterState())
                 ->form([
-                    Forms\Components\Grid::make(2)
+                    Forms\Components\Grid::make([
+                        'default' => 1,
+                        'sm' => 2,
+                    ])
                         ->schema([
                             Forms\Components\Select::make('date_range')
                                 ->label('الفترة')
@@ -213,36 +226,39 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                         ])
                         ->send();
                 }),
-            Actions\Action::make('exportInvoicesCsv')
-                ->label('CSV الفواتير')
+            Actions\ActionGroup::make([
+                Actions\Action::make('exportInvoicesCsv')
+                    ->label('CSV الفواتير')
+                    ->icon('heroicon-o-document-text')
+                    ->action(function (): StreamedResponse {
+                        $service = app(CustomerWithdrawalsReportService::class);
+                        $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
+
+                        return $service->streamInvoicesCsv($this->getActiveFilters(), $canViewProfits, $this->record);
+                    }),
+                Actions\Action::make('exportProductsCsv')
+                    ->label('CSV الأصناف المجمّعة')
+                    ->icon('heroicon-o-squares-2x2')
+                    ->action(function (): StreamedResponse {
+                        $service = app(CustomerWithdrawalsReportService::class);
+                        $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
+
+                        return $service->streamProductsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
+                    }),
+                Actions\Action::make('exportItemTransactionsCsv')
+                    ->label('CSV تفاصيل الأصناف')
+                    ->icon('heroicon-o-list-bullet')
+                    ->action(function (): StreamedResponse {
+                        $service = app(CustomerWithdrawalsReportService::class);
+                        $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
+
+                        return $service->streamItemTransactionsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
+                    }),
+            ])
+                ->label('تصدير CSV')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
-                ->action(function (): StreamedResponse {
-                    $service = app(CustomerWithdrawalsReportService::class);
-                    $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
-
-                    return $service->streamInvoicesCsv($this->getActiveFilters(), $canViewProfits, $this->record);
-                }),
-            Actions\Action::make('exportProductsCsv')
-                ->label('CSV الأصناف المجمّعة')
-                ->icon('heroicon-o-arrow-down-tray')
-                ->color('gray')
-                ->action(function (): StreamedResponse {
-                    $service = app(CustomerWithdrawalsReportService::class);
-                    $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
-
-                    return $service->streamProductsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
-                }),
-            Actions\Action::make('exportItemTransactionsCsv')
-                ->label('CSV تفاصيل الأصناف')
-                ->icon('heroicon-o-arrow-down-tray')
-                ->color('gray')
-                ->action(function (): StreamedResponse {
-                    $service = app(CustomerWithdrawalsReportService::class);
-                    $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
-
-                    return $service->streamItemTransactionsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
-                }),
+                ->button(),
         ];
     }
 
@@ -264,7 +280,11 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                         TextEntry::make('businessType.name')->label('نوع النشاط')->placeholder('-'),
                         TextEntry::make('address')->label('العنوان')->columnSpanFull(),
                     ])
-                    ->columns(3),
+                    ->columns([
+                        'default' => 1,
+                        'sm' => 2,
+                        'lg' => 3,
+                    ]),
 
                 Section::make('ملخص المسحوبات — ' . $service->formatPeriodLabel($filters))
                     ->description(
@@ -304,7 +324,11 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                             ->state(number_format($summary['net_profit'], 2) . ' ج.م (' . number_format($summary['net_profit_percent'], 2) . '%)')
                             ->visible($canViewProfits),
                     ])
-                    ->columns(3),
+                    ->columns([
+                        'default' => 1,
+                        'sm' => 2,
+                        'lg' => 3,
+                    ]),
             ]);
     }
 

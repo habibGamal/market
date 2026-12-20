@@ -160,7 +160,11 @@ class CustomerWithdrawalsReportResource extends Resource implements HasShieldPer
                 Filter::make('report_filter')
                     ->columnSpanFull()
                     ->form([
-                        Forms\Components\Grid::make(3)
+                        Forms\Components\Grid::make([
+                            'default' => 1,
+                            'sm' => 2,
+                            'lg' => 3,
+                        ])
                             ->schema([
                                 Forms\Components\Select::make('date_range')
                                     ->label('الفترة')
@@ -321,7 +325,11 @@ class CustomerWithdrawalsReportResource extends Resource implements HasShieldPer
                     ->label('العملاء المحذوفون'),
             ])
             ->filtersLayout(FiltersLayout::AboveContentCollapsible)
-            ->filtersFormColumns(3)
+            ->filtersFormColumns([
+                'default' => 1,
+                'sm' => 2,
+                'lg' => 3,
+            ])
             ->headerActions([
                 ExportAction::make()
                     ->label('تصدير الملخص')

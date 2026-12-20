@@ -578,10 +578,12 @@ test('ViewCustomerWithdrawalsReport defaults to this_month and aggregated_items 
         'area_id' => $this->areaA->id,
     ]);
 
-    livewire(ViewCustomerWithdrawalsReport::class, ['record' => $customer->getRouteKey()])
+    $page = livewire(ViewCustomerWithdrawalsReport::class, ['record' => $customer->getRouteKey()])
         ->assertSuccessful()
         ->assertSet('date_range', CustomerWithdrawalsReportService::RANGE_THIS_MONTH)
         ->assertSet('activeTab', ViewCustomerWithdrawalsReport::TAB_AGGREGATED_ITEMS)
+        ->assertSee('تفاصيل مسحوبات العميل')
+        ->assertSee('تصدير CSV')
         ->assertSee('الأصناف المجمّعة')
         ->assertSee('تفاصيل الأصناف')
         ->assertSee('سجل الفواتير')
@@ -589,6 +591,10 @@ test('ViewCustomerWithdrawalsReport defaults to this_month and aggregated_items 
         ->assertSet('activeTab', ViewCustomerWithdrawalsReport::TAB_DETAILED_ITEMS)
         ->call('setActiveTab', ViewCustomerWithdrawalsReport::TAB_ORDERS)
         ->assertSet('activeTab', ViewCustomerWithdrawalsReport::TAB_ORDERS);
+
+    $page->assertActionExists('exportInvoicesCsv')
+        ->assertActionExists('exportProductsCsv')
+        ->assertActionExists('exportItemTransactionsCsv');
 });
 
 test('scopes customer_id filter autocomplete results to user authorized areas', function () {

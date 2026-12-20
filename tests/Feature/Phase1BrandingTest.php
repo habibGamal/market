@@ -1,9 +1,12 @@
 <?php
 
 use App\Enums\SettingKey;
+use App\Filament\Driver\Resources\OrderResource;
+use App\Models\Driver;
 use App\Models\Setting;
 use App\Providers\Filament\DriverPanelProvider;
 use Database\Seeders\SettingsSeeder;
+use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Illuminate\Support\Facades\Cache;
 
@@ -55,4 +58,29 @@ it('seeds app_name idempotently and migrates legacy Market value', function () {
     $this->seed(SettingsSeeder::class);
 
     expect(Setting::where('key', SettingKey::APP_NAME->value)->value('value'))->toBe('Custom Brand');
+});
+
+it('removes the dashboard page from DriverPanelProvider and redirects drivers directly to orders', function () {
+    $provider = new DriverPanelProvider(app());
+    $panel = $provider->panel(Panel::make());
+
+    expect($panel->getPages())->not->toContain(Dashboard::class);
+
+    $driver = Driver::create([
+        'name' => 'Driver Test',
+        'email' => 'driver.redirect.' . uniqid() . '@sindbad.test',
+        'password' => bcrypt('password'),
+        'email_verified_at' => now(),
+    ]);
+
+    $ordersUrl = OrderResource::getUrl('index', panel: 'driver');
+
+    $this->actingAs($driver, 'web')
+        ->get('/driver')
+        ->assertRedirect($ordersUrl);
+
+    $this->actingAs($driver, 'web')
+        ->get($ordersUrl)
+        ->assertOk()
+        ->assertDontSee('لوحة التحكم');
 });

@@ -15,6 +15,7 @@ class OrdersByAreaResource extends Resource
 {
     protected static ?string $model = Area::class;
     protected static ?string $navigationIcon = 'heroicon-o-map';
+    protected static ?int $navigationSort = 2;
     protected static ?string $navigationLabel = 'تقرير خط السير';
     protected static ?string $modelLabel = 'منطقة';
     protected static ?string $pluralModelLabel = 'تقرير خط السير';
