@@ -9,14 +9,17 @@ use App\Models\Product;
 use App\Models\StockItem;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Filament\Forms\Form;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Actions\ExportAction;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
 class StockItemResource extends Resource implements HasShieldPermissions
@@ -77,6 +80,28 @@ class StockItemResource extends Resource implements HasShieldPermissions
                     ->label('العلامة التجارية')
                     ->sortable()
                     ->searchable(),
+                Tables\Columns\ToggleColumn::make('is_active')
+                    ->label('حالة المنتج')
+                    ->onColor('success')
+                    ->offColor('danger')
+                    ->onIcon('heroicon-m-lock-open')
+                    ->offIcon('heroicon-m-lock-closed')
+                    ->getStateUsing(fn (Product $record): bool => (bool) $record->is_active)
+                    ->disabled(fn (Product $record): bool => ! (auth()->user()?->can('update', $record) ?? false))
+                    ->updateStateUsing(function (Product $record, $state): bool {
+                        abort_unless(auth()->user()?->can('update', $record), 403);
+
+                        $isActive = (bool) $state;
+                        $record->update(['is_active' => $isActive]);
+
+                        Notification::make()
+                            ->title($isActive ? 'تم فتح المنتج بنجاح' : 'تم قفل المنتج بنجاح')
+                            ->success()
+                            ->send();
+
+                        return $isActive;
+                    })
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('stock_items_sum_piece_quantity')
                     ->sum('stockItems', 'piece_quantity')
                     ->label('عدد القطع')
@@ -151,6 +176,11 @@ class StockItemResource extends Resource implements HasShieldPermissions
                     ->searchable()
                     ->preload()
                     ->label('الفئة'),
+                Tables\Filters\TernaryFilter::make('is_active')
+                    ->label('حالة المنتج')
+                    ->placeholder('الكل')
+                    ->trueLabel('مفتوح (نشط)')
+                    ->falseLabel('مغلق (غير نشط)'),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),
@@ -163,6 +193,52 @@ class StockItemResource extends Resource implements HasShieldPermissions
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('activateProducts')
+                        ->label('فتح المنتجات المحددة')
+                        ->icon('heroicon-o-lock-open')
+                        ->color('success')
+                        ->visible(fn (): bool => auth()->user()?->can('update_product') ?? false)
+                        ->requiresConfirmation()
+                        ->modalHeading('فتح المنتجات المحددة')
+                        ->modalDescription('سيتم تفعيل المنتجات المحددة وإتاحتها للبيع.')
+                        ->action(function (Collection $records): void {
+                            abort_unless(auth()->user()?->can('update_product'), 403);
+
+                            $records->each(function (Product $record): void {
+                                if (auth()->user()?->can('update', $record)) {
+                                    $record->update(['is_active' => true]);
+                                }
+                            });
+
+                            Notification::make()
+                                ->title('تم فتح المنتجات المحددة بنجاح')
+                                ->success()
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
+                    Tables\Actions\BulkAction::make('deactivateProducts')
+                        ->label('قفل المنتجات المحددة')
+                        ->icon('heroicon-o-lock-closed')
+                        ->color('danger')
+                        ->visible(fn (): bool => auth()->user()?->can('update_product') ?? false)
+                        ->requiresConfirmation()
+                        ->modalHeading('قفل المنتجات المحددة')
+                        ->modalDescription('سيتم إيقاف المنتجات المحددة وإخفاؤها عن الطلبات الجديدة.')
+                        ->action(function (Collection $records): void {
+                            abort_unless(auth()->user()?->can('update_product'), 403);
+
+                            $records->each(function (Product $record): void {
+                                if (auth()->user()?->can('update', $record)) {
+                                    $record->update(['is_active' => false]);
+                                }
+                            });
+
+                            Notification::make()
+                                ->title('تم قفل المنتجات المحددة بنجاح')
+                                ->success()
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
@@ -184,6 +260,9 @@ class StockItemResource extends Resource implements HasShieldPermissions
                             ->label('الباركود'),
                         TextEntry::make('name')
                             ->label('اسم المنتج'),
+                        IconEntry::make('is_active')
+                            ->label('حالة المنتج')
+                            ->boolean(),
                         TextEntry::make('packet_cost')
                             ->label('تكلفة العبوة'),
                         TextEntry::make('packet_price')
