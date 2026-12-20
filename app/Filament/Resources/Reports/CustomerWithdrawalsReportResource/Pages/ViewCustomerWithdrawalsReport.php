@@ -28,6 +28,15 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
 {
     protected static string $resource = CustomerWithdrawalsReportResource::class;
 
+    protected static string $view = 'filament.pages.view-customer-withdrawals-report';
+
+    public const TAB_AGGREGATED_ITEMS = 'aggregated_items';
+    public const TAB_DETAILED_ITEMS = 'detailed_items';
+    public const TAB_ORDERS = 'orders';
+
+    #[Url]
+    public string $activeTab = self::TAB_AGGREGATED_ITEMS;
+
     #[Url]
     public string $date_range = CustomerWithdrawalsReportService::RANGE_THIS_MONTH;
 
@@ -60,10 +69,21 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
     {
         parent::mount($record);
 
+        if (! in_array($this->activeTab, [self::TAB_AGGREGATED_ITEMS, self::TAB_DETAILED_ITEMS, self::TAB_ORDERS], true)) {
+            $this->activeTab = self::TAB_AGGREGATED_ITEMS;
+        }
+
         $user = auth()->user();
         $userAreaIds = $user?->areas()->pluck('areas.id')->map(fn ($id) => (int) $id)->all() ?? [];
         if (! empty($userAreaIds) && ! in_array((int) $this->record->area_id, $userAreaIds, true)) {
             abort(403);
+        }
+    }
+
+    public function setActiveTab(string $tab): void
+    {
+        if (in_array($tab, [self::TAB_AGGREGATED_ITEMS, self::TAB_DETAILED_ITEMS, self::TAB_ORDERS], true)) {
+            $this->activeTab = $tab;
         }
     }
 
@@ -204,7 +224,7 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                     return $service->streamInvoicesCsv($this->getActiveFilters(), $canViewProfits, $this->record);
                 }),
             Actions\Action::make('exportProductsCsv')
-                ->label('CSV الأصناف')
+                ->label('CSV الأصناف المجمّعة')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('gray')
                 ->action(function (): StreamedResponse {
@@ -212,6 +232,16 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                     $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
 
                     return $service->streamProductsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
+                }),
+            Actions\Action::make('exportItemTransactionsCsv')
+                ->label('CSV تفاصيل الأصناف')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('gray')
+                ->action(function (): StreamedResponse {
+                    $service = app(CustomerWithdrawalsReportService::class);
+                    $canViewProfits = auth()->user()?->can('view_profits_customer', Customer::class) ?? false;
+
+                    return $service->streamItemTransactionsCsv($this->getActiveFilters(), $canViewProfits, $this->record);
                 }),
         ];
     }
@@ -236,7 +266,7 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
                     ])
                     ->columns(3),
 
-                Section::make("ملخص المسحوبات — {$filters['period_label']} ({$filters['start_date']} إلى {$filters['end_date']})")
+                Section::make('ملخص المسحوبات — ' . $service->formatPeriodLabel($filters))
                     ->description(
                         'صافي المسحوبات = المسحوبات الإجمالية - الخصومات - المرتجعات · الملغى للعلم فقط'
                         . ($filters['has_product_filter'] ? ' · الخصومات موزعة نسبياً حسب الأصناف المحددة' : '')
@@ -280,19 +310,12 @@ class ViewCustomerWithdrawalsReport extends ViewRecord
 
     public function getRelationManagers(): array
     {
-        return [
-            CustomerWithdrawalOrdersRelationManager::class,
-        ];
+        return [];
     }
 
     protected function getFooterWidgets(): array
     {
-        return [
-            CustomerWithdrawalProductsTableWidget::make([
-                'record' => $this->record,
-                'filterState' => $this->getRawFilterState(),
-            ]),
-        ];
+        return [];
     }
 
     public function getFooterWidgetsColumns(): int | string | array

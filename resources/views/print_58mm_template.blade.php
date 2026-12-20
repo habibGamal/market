@@ -258,12 +258,12 @@
                 </div>
                 <div class="total">
                     <span>الصافي:</span>
-                    <span>{{ number_format((ceil(round((float) $template->getTotal(), 2)) ?: 0), 0) }}</span>
+                    <span>{{ $template->shouldRoundTotalUp() ? number_format($template->getRoundedTotal(), 0) : number_format((float) $template->getTotal(), 2) }}</span>
                 </div>
             @else
                 <div class="total">
                     <span>المجموع الكلي:</span>
-                    <span>{{ number_format((ceil(round((float) $template->getTotal(), 2)) ?: 0), 0) }}</span>
+                    <span>{{ $template->shouldRoundTotalUp() ? number_format($template->getRoundedTotal(), 0) : number_format((float) $template->getTotal(), 2) }}</span>
                 </div>
             @endif
         @endif

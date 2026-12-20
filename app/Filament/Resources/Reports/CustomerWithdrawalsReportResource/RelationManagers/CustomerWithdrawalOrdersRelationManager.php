@@ -32,16 +32,19 @@ class CustomerWithdrawalOrdersRelationManager extends RelationManager
     {
         parent::mount();
 
-        $this->filterState = [
-            'date_range' => request()->query('date_range', CustomerWithdrawalsReportService::RANGE_THIS_MONTH),
-            'start_date' => request()->query('start_date'),
-            'end_date' => request()->query('end_date'),
-            'brand_id' => (array) request()->query('brand_id', []),
-            'category_id' => (array) request()->query('category_id', []),
-            'product_id' => (array) request()->query('product_id', []),
-            'status' => (array) request()->query('status', []),
-            'return_date_basis' => request()->query('return_date_basis', CustomerWithdrawalsReportService::BASIS_ORDER_DATE),
-        ];
+        // Preserve filterState passed by the tabbed view page when mounting after filter edits
+        if (empty($this->filterState)) {
+            $this->filterState = [
+                'date_range' => request()->query('date_range', CustomerWithdrawalsReportService::RANGE_THIS_MONTH),
+                'start_date' => request()->query('start_date'),
+                'end_date' => request()->query('end_date'),
+                'brand_id' => (array) request()->query('brand_id', []),
+                'category_id' => (array) request()->query('category_id', []),
+                'product_id' => (array) request()->query('product_id', []),
+                'status' => (array) request()->query('status', []),
+                'return_date_basis' => request()->query('return_date_basis', CustomerWithdrawalsReportService::BASIS_ORDER_DATE),
+            ];
+        }
     }
 
     #[On('customer-withdrawals-filters-updated')]

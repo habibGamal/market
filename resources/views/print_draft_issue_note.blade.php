@@ -140,8 +140,9 @@
             const tbody = table.querySelector('tbody');
             const headers = table.querySelectorAll('th.sortable');
 
-            headers.forEach(function (th, index) {
+            headers.forEach(function (th) {
                 th.addEventListener('click', function () {
+                    const colIndex = th.cellIndex;
                     const isAsc = !th.classList.contains('asc');
                     headers.forEach(function (h) {
                         h.classList.remove('asc', 'desc');
@@ -150,8 +151,8 @@
 
                     const rows = Array.from(tbody.querySelectorAll('tr'));
                     rows.sort(function (a, b) {
-                        const aVal = (a.children[index].getAttribute('data-sort') || a.children[index].innerText || '').trim();
-                        const bVal = (b.children[index].getAttribute('data-sort') || b.children[index].innerText || '').trim();
+                        const aVal = (a.children[colIndex].getAttribute('data-sort') || a.children[colIndex].innerText || '').trim();
+                        const bVal = (b.children[colIndex].getAttribute('data-sort') || b.children[colIndex].innerText || '').trim();
 
                         const aNum = parseFloat(aVal.replace(/,/g, ''));
                         const bNum = parseFloat(bVal.replace(/,/g, ''));

@@ -52,7 +52,7 @@ class ArabicSorter
         $normalizedA = static::normalize($a);
         $normalizedB = static::normalize($b);
 
-        $collator = static::getCollator();
+        $collator = self::getCollator();
         if ($collator !== null) {
             $result = $collator->compare($normalizedA, $normalizedB);
             if ($result !== false) {
@@ -97,16 +97,16 @@ class ArabicSorter
 
     private static function getCollator(): ?\Collator
     {
-        if (! static::$collatorInitialized) {
-            static::$collatorInitialized = true;
+        if (! self::$collatorInitialized) {
+            self::$collatorInitialized = true;
 
             if (class_exists(\Collator::class)) {
                 $collator = new \Collator('ar');
                 $collator->setAttribute(\Collator::NUMERIC_COLLATION, \Collator::ON);
-                static::$collator = $collator;
+                self::$collator = $collator;
             }
         }
 
-        return static::$collator;
+        return self::$collator;
     }
 }

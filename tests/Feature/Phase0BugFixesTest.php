@@ -466,3 +466,78 @@ test('Q2: cancelledItems marks order CANCELLED using fresh DB count when items r
         'reserved_quantity' => 0,
     ]);
 });
+
+// ---------------------------------------------------------------------------
+// OrderServices::returnItems() validation & duplicate product tracking
+// ---------------------------------------------------------------------------
+
+test('returnItems rejects negative quantities and duplicate product_id rows exceeding available quantity', function () {
+    $officer = User::factory()->create();
+    Auth::login($officer);
+
+    $product = Product::factory()->create([
+        'packet_to_piece' => 10,
+        'packet_cost' => 50,
+        'packet_price' => 100,
+        'piece_price' => 10,
+    ]);
+
+    $stockServices = app(StockServices::class);
+    $stockServices->addTo($product, ['2025-02-12' => 50]);
+    $stockServices->reserve($product, 20);
+
+    $order = Order::factory()->create(['status' => OrderStatus::DELIVERED]);
+    $orderItem = $order->items()->create([
+        'product_id' => $product->id,
+        'packets_quantity' => 2,
+        'packet_price' => 100,
+        'packet_cost' => 50,
+        'piece_quantity' => 0,
+        'piece_price' => 10,
+    ]);
+
+    $orderServices = app(OrderServices::class);
+
+    expect(fn () => $orderServices->returnItems($order, [[
+        'order_item' => $orderItem,
+        'product_id' => $product->id,
+        'packets_quantity' => -1,
+        'packet_price' => 100,
+        'piece_quantity' => 0,
+        'piece_price' => 10,
+        'return_reason' => 'Damaged',
+    ]]))->toThrow(\Exception::class, 'لا يمكن إرجاع كمية سالبة');
+
+    expect(fn () => $orderServices->returnItems($order, [[
+        'order_item' => $orderItem,
+        'product_id' => $product->id,
+        'packets_quantity' => 0,
+        'packet_price' => 100,
+        'piece_quantity' => -1,
+        'piece_price' => 10,
+        'return_reason' => 'Damaged',
+    ]]))->toThrow(\Exception::class, 'لا يمكن إرجاع كمية سالبة');
+
+    expect(fn () => $orderServices->returnItems($order, [
+        [
+            'order_item' => $orderItem,
+            'product_id' => $product->id,
+            'packets_quantity' => 2,
+            'packet_price' => 100,
+            'piece_quantity' => 0,
+            'piece_price' => 10,
+            'return_reason' => 'Damaged',
+        ],
+        [
+            'order_item' => $orderItem,
+            'product_id' => $product->id,
+            'packets_quantity' => 1,
+            'packet_price' => 100,
+            'piece_quantity' => 0,
+            'piece_price' => 10,
+            'return_reason' => 'Duplicate row',
+        ],
+    ]))->toThrow(\Exception::class, 'الكمية المطلوبة للإرجاع غير متوفرة');
+
+    expect(ReturnOrderItem::count())->toBe(0);
+});

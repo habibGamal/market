@@ -129,18 +129,30 @@ it('enforces uniqueness per ruleable entity and valid percentages and dates', fu
         ->assertHasFormErrors(['points_percent', 'ends_at']);
 });
 
-it('logs manual adjustment transaction when admin updates customer rating points', function () {
+it('logs manual adjustment transaction via header action and ignores direct rating_points edit', function () {
     $customer = Customer::factory()->create([
         'phone' => '01012345678',
         'rating_points' => 40,
     ]);
 
+    // Saving the EditCustomer form must not mutate rating_points or log a transaction
     livewire(EditCustomer::class, ['record' => $customer->getRouteKey()])
         ->fillForm([
-            'rating_points' => 75,
+            'rating_points' => 999,
         ])
         ->call('save')
         ->assertHasNoFormErrors();
+
+    expect($customer->fresh()->rating_points)->toBe(40)
+        ->and(CustomerPointsTransaction::where('customer_id', $customer->id)->count())->toBe(0);
+
+    livewire(EditCustomer::class, ['record' => $customer->getRouteKey()])
+        ->callAction('adjustPoints', data: [
+            'operation' => 'add',
+            'points' => 35,
+            'reason' => 'Admin bonus',
+        ])
+        ->assertHasNoActionErrors();
 
     expect($customer->fresh()->rating_points)->toBe(75);
 
@@ -149,17 +161,19 @@ it('logs manual adjustment transaction when admin updates customer rating points
         ->and($tx->points)->toBe(35)
         ->and($tx->balance_before)->toBe(40)
         ->and($tx->balance_after)->toBe(75)
+        ->and($tx->description)->toBe('Admin bonus')
         ->and($tx->created_by)->toBe($this->admin->id);
 
-    // Saving again without changing rating_points must not create another transaction
     livewire(EditCustomer::class, ['record' => $customer->getRouteKey()])
-        ->fillForm([
-            'rating_points' => 75,
+        ->callAction('adjustPoints', data: [
+            'operation' => 'deduct',
+            'points' => 20,
+            'reason' => 'Manual correction',
         ])
-        ->call('save')
-        ->assertHasNoFormErrors();
+        ->assertHasNoActionErrors();
 
-    expect(CustomerPointsTransaction::where('customer_id', $customer->id)->count())->toBe(1);
+    expect($customer->fresh()->rating_points)->toBe(55)
+        ->and(CustomerPointsTransaction::where('customer_id', $customer->id)->count())->toBe(2);
 });
 
 it('exposes points columns on categories, brands, and order items relation manager', function () {
@@ -194,4 +208,80 @@ it('checks shield permissions through RatingPointsRulePolicy', function () {
         ->and($policy->deleteAny($this->admin))->toBeTrue()
         ->and($policy->viewAny($unauthorized))->toBeFalse()
         ->and($policy->create($unauthorized))->toBeFalse();
+});
+
+it('evaluates isEffectiveAt accurately and renders default label for inactive or expired rules on brands and categories', function () {
+    $activeBrand = Brand::factory()->create(['is_active' => true]);
+    $inactiveBrand = Brand::factory()->create(['is_active' => true]);
+    $expiredBrand = Brand::factory()->create(['is_active' => true]);
+
+    $activeBrandRule = RatingPointsRule::create([
+        'ruleable_type' => Brand::class,
+        'ruleable_id' => $activeBrand->id,
+        'points_percent' => 4.5,
+        'is_active' => true,
+        'starts_at' => now()->subHour(),
+        'ends_at' => now()->addHour(),
+    ]);
+    $inactiveBrandRule = RatingPointsRule::create([
+        'ruleable_type' => Brand::class,
+        'ruleable_id' => $inactiveBrand->id,
+        'points_percent' => 9.0,
+        'is_active' => false,
+    ]);
+    $expiredBrandRule = RatingPointsRule::create([
+        'ruleable_type' => Brand::class,
+        'ruleable_id' => $expiredBrand->id,
+        'points_percent' => 7.0,
+        'is_active' => true,
+        'ends_at' => now()->subMinute(),
+    ]);
+
+    expect($activeBrandRule->isEffectiveAt())->toBeTrue()
+        ->and($inactiveBrandRule->isEffectiveAt())->toBeFalse()
+        ->and($expiredBrandRule->isEffectiveAt())->toBeFalse();
+
+    $activeCategory = Category::factory()->create(['parent_id' => -1, 'is_active' => true]);
+    $inactiveCategory = Category::factory()->create(['parent_id' => -1, 'is_active' => true]);
+    $expiredCategory = Category::factory()->create(['parent_id' => -1, 'is_active' => true]);
+
+    RatingPointsRule::create([
+        'ruleable_type' => Category::class,
+        'ruleable_id' => $activeCategory->id,
+        'points_percent' => 3.25,
+        'is_active' => true,
+    ]);
+    RatingPointsRule::create([
+        'ruleable_type' => Category::class,
+        'ruleable_id' => $inactiveCategory->id,
+        'points_percent' => 8.0,
+        'is_active' => false,
+    ]);
+    RatingPointsRule::create([
+        'ruleable_type' => Category::class,
+        'ruleable_id' => $expiredCategory->id,
+        'points_percent' => 6.0,
+        'is_active' => true,
+        'ends_at' => now()->subMinute(),
+    ]);
+
+    livewire(ListBrands::class)
+        ->assertCanSeeTableRecords([$activeBrand, $inactiveBrand, $expiredBrand])
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', 4.5, record: $activeBrand)
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', null, record: $inactiveBrand)
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', null, record: $expiredBrand)
+        ->assertSee('4.50%')
+        ->assertSee('افتراضي')
+        ->assertDontSee('9.00%')
+        ->assertDontSee('7.00%');
+
+    livewire(ListCategories::class)
+        ->assertCanSeeTableRecords([$activeCategory, $inactiveCategory, $expiredCategory])
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', 3.25, record: $activeCategory)
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', null, record: $inactiveCategory)
+        ->assertTableColumnStateSet('ratingPointsRule.points_percent', null, record: $expiredCategory)
+        ->assertSee('3.25%')
+        ->assertSee('افتراضي')
+        ->assertDontSee('8.00%')
+        ->assertDontSee('6.00%');
 });

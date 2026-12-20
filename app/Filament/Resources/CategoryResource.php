@@ -82,6 +82,7 @@ class CategoryResource extends Resource implements HasShieldPermissions
                     ->sortable(),
                 Tables\Columns\TextColumn::make('ratingPointsRule.points_percent')
                     ->label('نسبة النقاط')
+                    ->state(fn ($record) => $record->ratingPointsRule?->isEffectiveAt() ? (float) $record->ratingPointsRule->points_percent : null)
                     ->formatStateUsing(fn ($state): string => $state !== null ? number_format((float) $state, 2) . '%' : 'افتراضي')
                     ->badge()
                     ->color(fn ($state): string => $state === null ? 'gray' : ((float) $state === 0.0 ? 'danger' : 'success'))

@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Enums\OrderStatus;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
 use Carbon\Carbon;
@@ -26,6 +27,7 @@ class CustomerWithdrawalsReportService
     public const RANGE_LAST_3_MONTHS = 'last_3_months';
     public const RANGE_LAST_6_MONTHS = 'last_6_months';
     public const RANGE_THIS_YEAR = 'this_year';
+    public const RANGE_ALL_TIME = 'all_time';
     public const RANGE_CUSTOM = 'custom';
 
     public const BASIS_ORDER_DATE = 'order_date';
@@ -49,6 +51,7 @@ class CustomerWithdrawalsReportService
             self::RANGE_LAST_3_MONTHS => 'آخر 3 أشهر',
             self::RANGE_LAST_6_MONTHS => 'آخر 6 أشهر',
             self::RANGE_THIS_YEAR => 'هذا العام',
+            self::RANGE_ALL_TIME => 'كل الفترات',
             self::RANGE_CUSTOM => 'فترة مخصصة',
         ];
     }
@@ -96,11 +99,17 @@ class CustomerWithdrawalsReportService
             $dateRange = self::RANGE_THIS_MONTH;
         }
 
-        [$startCairo, $endCairo] = $this->resolveCairoRange(
-            $dateRange,
-            isset($raw['start_date']) ? (string) $raw['start_date'] : null,
-            isset($raw['end_date']) ? (string) $raw['end_date'] : null,
-        );
+        $isAllTime = $dateRange === self::RANGE_ALL_TIME;
+        if ($isAllTime) {
+            $startCairo = null;
+            $endCairo = null;
+        } else {
+            [$startCairo, $endCairo] = $this->resolveCairoRange(
+                $dateRange,
+                isset($raw['start_date']) ? (string) $raw['start_date'] : null,
+                isset($raw['end_date']) ? (string) $raw['end_date'] : null,
+            );
+        }
 
         $customerIds = $this->normalizeIds($raw['customer_id'] ?? null);
         $requestedAreaIds = $this->normalizeIds($raw['area_id'] ?? null);
@@ -128,7 +137,12 @@ class CustomerWithdrawalsReportService
                 ->all();
 
             if (! empty($statuses)) {
-                $statusExplicit = true;
+                $sortedNormalized = $statuses;
+                $sortedDefaults = self::defaultStatuses();
+                sort($sortedNormalized);
+                sort($sortedDefaults);
+                // Treating the default non-cancelled list as implicit keeps fully cancelled orders in total_cancelled
+                $statusExplicit = $sortedNormalized !== $sortedDefaults;
             } else {
                 $statuses = self::defaultStatuses();
             }
@@ -168,12 +182,13 @@ class CustomerWithdrawalsReportService
         return [
             'date_range' => $dateRange,
             'period_label' => $dateRangeOptions[$dateRange],
-            'start_date' => $startCairo->toDateString(),
-            'end_date' => $endCairo->toDateString(),
+            'is_all_time' => $isAllTime,
+            'start_date' => $startCairo?->toDateString(),
+            'end_date' => $endCairo?->toDateString(),
             'start_cairo' => $startCairo,
             'end_cairo' => $endCairo,
-            'start_utc' => $startCairo->copy()->utc(),
-            'end_utc' => $endCairo->copy()->utc(),
+            'start_utc' => $startCairo?->copy()->utc(),
+            'end_utc' => $endCairo?->copy()->utc(),
             'customer_id' => $customerIds,
             'area_id' => $requestedAreaIds,
             'gov_id' => $govIds,
@@ -193,6 +208,20 @@ class CustomerWithdrawalsReportService
             'is_area_restricted' => $isAreaRestricted,
             'effective_area_ids' => $effectiveAreaIds,
         ];
+    }
+
+    /**
+     * Format the period label cleanly for badges, indicators, and section titles.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function formatPeriodLabel(array $filters): string
+    {
+        if (! empty($filters['is_all_time']) || empty($filters['start_date']) || empty($filters['end_date'])) {
+            return (string) ($filters['period_label'] ?? self::dateRangeOptions()[self::RANGE_ALL_TIME]);
+        }
+
+        return "{$filters['period_label']} ({$filters['start_date']} إلى {$filters['end_date']})";
     }
 
     /**
@@ -411,6 +440,7 @@ class CustomerWithdrawalsReportService
      */
     public function applyOrdersLedgerToQuery(Builder $query, array $filters): Builder
     {
+        $isAllTime = ! empty($filters['is_all_time']);
         $startUtc = $filters['start_utc'];
         $endUtc = $filters['end_utc'];
         $statuses = $filters['status'];
@@ -419,7 +449,6 @@ class CustomerWithdrawalsReportService
 
         $oiSub = DB::table('order_items')
             ->join('orders as o_oi', 'o_oi.id', '=', 'order_items.order_id')
-            ->whereBetween('o_oi.created_at', [$startUtc, $endUtc])
             ->whereIn('o_oi.status', $statuses)
             ->select('order_items.order_id')
             ->selectRaw('COALESCE(SUM(order_items.total), 0) as gross_total')
@@ -427,6 +456,9 @@ class CustomerWithdrawalsReportService
             ->selectRaw('COALESCE(SUM(order_items.packets_quantity), 0) as items_packets_qty')
             ->selectRaw('COALESCE(SUM(order_items.piece_quantity), 0) as items_pieces_qty')
             ->groupBy('order_items.order_id');
+        if (! $isAllTime) {
+            $oiSub->whereBetween('o_oi.created_at', [$startUtc, $endUtc]);
+        }
         $this->applyProductFiltersToItemsTable($oiSub, $filters, 'order_items');
 
         $riSub = DB::table('return_order_items')
@@ -449,12 +481,16 @@ class CustomerWithdrawalsReportService
         $this->applyProductFiltersToItemsTable($ciSub, $filters, 'cancelled_order_items');
 
         // Only count orders.discount when the order itself falls inside the selected date range and status
-        $inRangeStart = $startUtc->toDateTimeString();
-        $inRangeEnd = $endUtc->toDateTimeString();
-        $inRangeExpr = "CASE WHEN orders.created_at BETWEEN ? AND ? AND orders.status IN ("
-            . implode(',', array_fill(0, count($statuses), '?'))
-            . ") THEN 1 ELSE 0 END";
-        $inRangeBindings = array_merge([$inRangeStart, $inRangeEnd], $statuses);
+        $statusPlaceholders = implode(',', array_fill(0, count($statuses), '?'));
+        if ($isAllTime) {
+            $inRangeExpr = "CASE WHEN orders.status IN ({$statusPlaceholders}) THEN 1 ELSE 0 END";
+            $inRangeBindings = $statuses;
+        } else {
+            $inRangeStart = $startUtc->toDateTimeString();
+            $inRangeEnd = $endUtc->toDateTimeString();
+            $inRangeExpr = "CASE WHEN orders.created_at BETWEEN ? AND ? AND orders.status IN ({$statusPlaceholders}) THEN 1 ELSE 0 END";
+            $inRangeBindings = array_merge([$inRangeStart, $inRangeEnd], $statuses);
+        }
 
         if ($hasProductFilter) {
             $effectiveDiscountSql = "CASE WHEN ({$inRangeExpr}) = 1 AND orders.total > 0 THEN orders.discount * ((COALESCE(cw_oi.gross_total, 0) * 1.0) / orders.total) ELSE 0 END";
@@ -485,15 +521,19 @@ class CustomerWithdrawalsReportService
             ->leftJoinSub($ciSub, 'cw_ci', 'orders.id', '=', 'cw_ci.order_id');
 
         if ($isReturnDateBasis) {
-            $query->where(function (Builder $q) use ($startUtc, $endUtc, $statuses): void {
-                $q->where(function (Builder $orderQ) use ($startUtc, $endUtc, $statuses): void {
-                    $orderQ->whereBetween('orders.created_at', [$startUtc, $endUtc])
-                        ->whereIn('orders.status', $statuses);
+            $query->where(function (Builder $q) use ($isAllTime, $startUtc, $endUtc, $statuses): void {
+                $q->where(function (Builder $orderQ) use ($isAllTime, $startUtc, $endUtc, $statuses): void {
+                    if (! $isAllTime) {
+                        $orderQ->whereBetween('orders.created_at', [$startUtc, $endUtc]);
+                    }
+                    $orderQ->whereIn('orders.status', $statuses);
                 })->orWhereRaw('COALESCE(cw_ri.returns_total, 0) > 0');
             });
         } else {
-            $query->whereBetween('orders.created_at', [$startUtc, $endUtc])
-                ->whereIn('orders.status', $statuses);
+            if (! $isAllTime) {
+                $query->whereBetween('orders.created_at', [$startUtc, $endUtc]);
+            }
+            $query->whereIn('orders.status', $statuses);
         }
 
         if ($hasProductFilter) {
@@ -524,6 +564,49 @@ class CustomerWithdrawalsReportService
     public function getMultiCustomerProductsQuery(array $filters): Builder
     {
         return $this->buildProductsBreakdownQuery($filters, null);
+    }
+
+    /**
+     * Build detailed row-by-row order items query for a single customer.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function getCustomerItemTransactionsQuery(Customer $customer, array $filters): Builder
+    {
+        $query = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->join('products', 'products.id', '=', 'order_items.product_id')
+            ->leftJoin('brands', 'brands.id', '=', 'products.brand_id')
+            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+            ->where('orders.customer_id', $customer->id)
+            ->whereIn('orders.status', $filters['status'])
+            ->select([
+                'order_items.*',
+                DB::raw('orders.created_at as order_created_at'),
+                DB::raw('orders.status as order_status'),
+                DB::raw('products.name as product_name'),
+                DB::raw('products.barcode as product_barcode'),
+                DB::raw('brands.name as brand_name'),
+                DB::raw('categories.name as category_name'),
+            ]);
+
+        if (empty($filters['is_all_time'])) {
+            $query->whereBetween('orders.created_at', [$filters['start_utc'], $filters['end_utc']]);
+        }
+
+        if (! empty($filters['product_id'])) {
+            $query->whereIn('order_items.product_id', $filters['product_id']);
+        }
+
+        if (! empty($filters['brand_id'])) {
+            $query->whereIn('products.brand_id', $filters['brand_id']);
+        }
+
+        if (! empty($filters['category_id'])) {
+            $query->whereIn('products.category_id', $filters['category_id']);
+        }
+
+        return $query;
     }
 
     /**
@@ -576,7 +659,7 @@ class CustomerWithdrawalsReportService
                 ->with(['area:id,name', 'businessType:id,name']),
             $filters,
             applyTrashed: true
-        )->orderByDesc('net_withdrawals');
+        )->orderByDesc('net_withdrawals')->orderBy('customers.id');
 
         $headers = [
             'رقم العميل',
@@ -601,7 +684,8 @@ class CustomerWithdrawalsReportService
         $headers[] = 'آخر طلب';
 
         $rows = (function () use ($query, $canViewProfits) {
-            foreach ($query->cursor() as $record) {
+            // Use lazy() instead of cursor() so Eloquent preserves eager-loaded relations and avoids N+1 queries
+            foreach ($query->lazy(500) as $record) {
                 $row = [
                     $record->id,
                     $record->name,
@@ -666,7 +750,7 @@ class CustomerWithdrawalsReportService
         $headers[] = 'ملاحظات';
 
         $rows = (function () use ($query, $canViewProfits) {
-            foreach ($query->cursor() as $order) {
+            foreach ($query->lazy(500) as $order) {
                 $row = [
                     $order->id,
                     $order->customer?->name ?? '-',
@@ -706,7 +790,7 @@ class CustomerWithdrawalsReportService
             ? $this->getCustomerProductsQuery($customer, $filters)
             : $this->getMultiCustomerProductsQuery($filters);
 
-        $query->orderByDesc('net_total');
+        $query->orderByDesc('net_total')->orderBy('products.id');
 
         $headers = [
             'رقم المنتج',
@@ -729,7 +813,7 @@ class CustomerWithdrawalsReportService
         }
 
         $rows = (function () use ($query, $canViewProfits) {
-            foreach ($query->cursor() as $product) {
+            foreach ($query->lazy(500) as $product) {
                 $row = [
                     $product->id,
                     $product->name,
@@ -757,6 +841,61 @@ class CustomerWithdrawalsReportService
         $prefix = $customer ? "customer_{$customer->id}_products_" : 'customer_withdrawals_products_';
 
         return $this->streamCsv($prefix . now(self::TIMEZONE)->format('Ymd_His') . '.csv', $headers, $rows);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    public function streamItemTransactionsCsv(array $filters, bool $canViewProfits, Customer $customer): StreamedResponse
+    {
+        $query = $this->getCustomerItemTransactionsQuery($customer, $filters)
+            ->orderByDesc('orders.created_at')
+            ->orderByDesc('order_items.id');
+
+        $headers = [
+            'رقم الطلب',
+            'تاريخ الطلب (القاهرة)',
+            'حالة الطلب',
+            'المنتج',
+            'العلامة التجارية',
+            'الفئة',
+            'الكمية',
+            'سعر العبوة',
+            'سعر القطعة',
+            'الإجمالي',
+        ];
+
+        if ($canViewProfits) {
+            $headers[] = 'الربح';
+        }
+
+        $rows = (function () use ($query, $canViewProfits) {
+            foreach ($query->lazy(500) as $item) {
+                $status = OrderStatus::tryFrom((string) $item->order_status);
+                $row = [
+                    $item->order_id,
+                    $item->order_created_at
+                        ? Carbon::parse($item->order_created_at)->setTimezone(self::TIMEZONE)->format('Y-m-d h:i A')
+                        : '-',
+                    $status?->getLabel() ?? (string) ($item->order_status ?? '-'),
+                    $item->product_name ?? '-',
+                    $item->brand_name ?? '-',
+                    $item->category_name ?? '-',
+                    $this->formatQuantity((int) $item->packets_quantity, (int) $item->piece_quantity),
+                    number_format((float) $item->packet_price, 2, '.', ''),
+                    number_format((float) $item->piece_price, 2, '.', ''),
+                    number_format((float) $item->total, 2, '.', ''),
+                ];
+
+                if ($canViewProfits) {
+                    $row[] = number_format((float) $item->profit, 2, '.', '');
+                }
+
+                yield $row;
+            }
+        })();
+
+        return $this->streamCsv("customer_{$customer->id}_item_transactions_" . now(self::TIMEZONE)->format('Ymd_His') . '.csv', $headers, $rows);
     }
 
     public function formatQuantity(int|float $packets, int|float $pieces): string
@@ -789,19 +928,23 @@ class CustomerWithdrawalsReportService
         $statuses = $filters['status'];
 
         if (! $filters['has_product_filter']) {
-            return DB::table('orders')
-                ->whereBetween('orders.created_at', [$startUtc, $endUtc])
+            $query = DB::table('orders')
                 ->whereIn('orders.status', $statuses)
                 ->select('orders.customer_id')
                 ->selectRaw('COUNT(DISTINCT orders.id) as orders_count')
                 ->selectRaw('COALESCE(SUM(orders.discount), 0) as total_discounts')
                 ->selectRaw('MAX(orders.created_at) as last_order_at')
                 ->groupBy('orders.customer_id');
+
+            if (empty($filters['is_all_time'])) {
+                $query->whereBetween('orders.created_at', [$startUtc, $endUtc]);
+            }
+
+            return $query;
         }
 
         $matchedPerOrder = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->whereBetween('orders.created_at', [$startUtc, $endUtc])
             ->whereIn('orders.status', $statuses)
             ->select([
                 'orders.id as order_id',
@@ -812,6 +955,10 @@ class CustomerWithdrawalsReportService
             ])
             ->selectRaw('COALESCE(SUM(order_items.total), 0) as matched_total')
             ->groupBy('orders.id', 'orders.customer_id', 'orders.discount', 'orders.total', 'orders.created_at');
+
+        if (empty($filters['is_all_time'])) {
+            $matchedPerOrder->whereBetween('orders.created_at', [$startUtc, $endUtc]);
+        }
 
         $this->applyProductFiltersToItemsTable($matchedPerOrder, $filters, 'order_items');
 
@@ -831,7 +978,6 @@ class CustomerWithdrawalsReportService
     {
         $sub = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
-            ->whereBetween('orders.created_at', [$filters['start_utc'], $filters['end_utc']])
             ->whereIn('orders.status', $filters['status'])
             ->select('orders.customer_id')
             ->selectRaw('COALESCE(SUM(order_items.total), 0) as gross_withdrawals')
@@ -839,6 +985,10 @@ class CustomerWithdrawalsReportService
             ->selectRaw('COALESCE(SUM(order_items.packets_quantity), 0) as gross_packets')
             ->selectRaw('COALESCE(SUM(order_items.piece_quantity), 0) as gross_pieces')
             ->groupBy('orders.customer_id');
+
+        if (empty($filters['is_all_time'])) {
+            $sub->whereBetween('orders.created_at', [$filters['start_utc'], $filters['end_utc']]);
+        }
 
         $this->applyProductFiltersToItemsTable($sub, $filters, 'order_items');
 
@@ -891,7 +1041,6 @@ class CustomerWithdrawalsReportService
         $itemsSub = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->join('customers', 'customers.id', '=', 'orders.customer_id')
-            ->whereBetween('orders.created_at', [$filters['start_utc'], $filters['end_utc']])
             ->whereIn('orders.status', $filters['status'])
             ->select('order_items.product_id')
             ->selectRaw('COUNT(DISTINCT orders.id) as orders_count')
@@ -901,6 +1050,10 @@ class CustomerWithdrawalsReportService
             ->selectRaw('COALESCE(SUM(order_items.profit), 0) as gross_profit')
             ->selectRaw('COALESCE(SUM(CASE WHEN orders.total > 0 THEN orders.discount * ((order_items.total * 1.0) / orders.total) ELSE 0 END), 0) as prorated_discount')
             ->groupBy('order_items.product_id');
+
+        if (empty($filters['is_all_time'])) {
+            $itemsSub->whereBetween('orders.created_at', [$filters['start_utc'], $filters['end_utc']]);
+        }
 
         $returnsSub = DB::table('return_order_items')
             ->join('orders', 'orders.id', '=', 'return_order_items.order_id')
@@ -1065,13 +1218,17 @@ class CustomerWithdrawalsReportService
         string $ordersAlias
     ): void {
         if ($filters['return_date_basis'] === self::BASIS_RETURN_DATE) {
-            $sub->whereBetween("{$itemTable}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+            if (empty($filters['is_all_time'])) {
+                $sub->whereBetween("{$itemTable}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+            }
             if (! empty($filters['status_explicit'])) {
                 $sub->whereIn("{$ordersAlias}.status", $filters['status']);
             }
         } else {
-            $sub->whereBetween("{$ordersAlias}.created_at", [$filters['start_utc'], $filters['end_utc']])
-                ->whereIn("{$ordersAlias}.status", $filters['status']);
+            if (empty($filters['is_all_time'])) {
+                $sub->whereBetween("{$ordersAlias}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+            }
+            $sub->whereIn("{$ordersAlias}.status", $filters['status']);
         }
     }
 
@@ -1084,10 +1241,12 @@ class CustomerWithdrawalsReportService
         string $itemTable,
         string $ordersAlias
     ): void {
-        if ($filters['return_date_basis'] === self::BASIS_RETURN_DATE) {
-            $sub->whereBetween("{$itemTable}.created_at", [$filters['start_utc'], $filters['end_utc']]);
-        } else {
-            $sub->whereBetween("{$ordersAlias}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+        if (empty($filters['is_all_time'])) {
+            if ($filters['return_date_basis'] === self::BASIS_RETURN_DATE) {
+                $sub->whereBetween("{$itemTable}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+            } else {
+                $sub->whereBetween("{$ordersAlias}.created_at", [$filters['start_utc'], $filters['end_utc']]);
+            }
         }
 
         if (! empty($filters['status_explicit'])) {
@@ -1201,11 +1360,11 @@ class CustomerWithdrawalsReportService
 
     protected function sanitizeCsvCell(mixed $value): mixed
     {
-        if (! is_string($value) || $value === '' || is_numeric($value)) {
+        if (! is_string($value) || $value === '' || $value === '-' || is_numeric($value)) {
             return $value;
         }
 
-        if (in_array($value[0], ['=', '@', "\t", "\r"], true)) {
+        if (in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
             return "'" . $value;
         }
 

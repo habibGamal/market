@@ -1,12 +1,17 @@
 <?php
 
 use App\Enums\PointsTransactionType;
+use App\Enums\ReturnOrderStatus;
 use App\Enums\SettingKey;
 use App\Models\Brand;
+use App\Models\CancelledOrderItem;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerPointsTransaction;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\RatingPointsRule;
+use App\Models\ReturnOrderItem;
 use App\Models\User;
 use App\Services\CustomerPointsService;
 use Illuminate\Support\Facades\Cache;
@@ -276,4 +281,105 @@ it('rounds deprecated addPoints and clamps deprecated removePoints at zero', fun
     // 1000 * 1.5% = 15 -> clamped to 0
     $this->service->removePoints($customer, 1000);
     expect($customer->fresh()->rating_points)->toBe(0);
+});
+
+it('clamps legacy negative rating_points on cancel and return deductions without inverting ledger sign', function () {
+    $admin = User::factory()->create();
+    $customer = Customer::factory()->create(['rating_points' => -10]);
+    $product = Product::factory()->create([
+        'packet_to_piece' => 10,
+        'packet_cost' => 100,
+        'packet_price' => 200,
+        'piece_price' => 20,
+    ]);
+    $order = Order::factory()->create(['customer_id' => $customer->id]);
+
+    $cancelledItem = CancelledOrderItem::create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'packets_quantity' => 1,
+        'packet_price' => 200,
+        'packet_cost' => 100,
+        'piece_quantity' => 0,
+        'piece_price' => 20,
+        'officer_id' => $admin->id,
+        'notes' => 'Legacy negative balance cancel',
+    ]);
+
+    $cancelledApplied = $this->service->deductPointsForCancelledItems($order, [[
+        'cancelled_item' => $cancelledItem,
+        'order_item_points_percent' => 5.0,
+        'order_item_earned_points' => 10,
+        'order_item_total_before' => 200.0,
+        'cancelled_total' => 200.0,
+        'is_full_cancel' => true,
+    ]]);
+
+    $cancelTx = CustomerPointsTransaction::where('type', PointsTransactionType::ORDER_CANCELLED)->firstOrFail();
+    expect($cancelledApplied)->toBe(0)
+        ->and($cancelTx->points)->toBe(0)
+        ->and($cancelTx->balance_before)->toBe(0)
+        ->and($cancelTx->balance_after)->toBe(0);
+
+    $returnItem = ReturnOrderItem::create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'packets_quantity' => 1,
+        'packet_price' => 200,
+        'packet_cost' => 100,
+        'piece_quantity' => 0,
+        'piece_price' => 20,
+        'return_reason' => 'Damaged',
+        'status' => ReturnOrderStatus::PENDING,
+    ]);
+
+    $returnApplied = $this->service->deductPointsForReturnedItems($order, [[
+        'return_item' => $returnItem,
+        'order_item_points_percent' => 5.0,
+        'order_item_earned_points' => 10,
+        'order_item_total' => 200.0,
+        'return_total' => 200.0,
+        'previously_deducted_points' => 0,
+        'is_final_return' => true,
+    ]]);
+
+    $returnTx = CustomerPointsTransaction::where('type', PointsTransactionType::ORDER_RETURNED)->firstOrFail();
+    expect($returnApplied)->toBe(0)
+        ->and($returnTx->points)->toBe(0)
+        ->and($returnTx->balance_before)->toBe(0)
+        ->and($returnTx->balance_after)->toBe(0);
+});
+
+it('atomically applies manual adjustments, clamps at zero, skips zero deltas, and logs transactions', function () {
+    $customer = Customer::factory()->create(['rating_points' => 40]);
+    $admin = User::factory()->create();
+
+    $addTx = $this->service->applyManualAdjustment($customer, 25, $admin, 'Bonus points');
+    expect($addTx)->not->toBeNull()
+        ->and($addTx->type)->toBe(PointsTransactionType::MANUAL_ADJUSTMENT)
+        ->and($addTx->points)->toBe(25)
+        ->and($addTx->balance_before)->toBe(40)
+        ->and($addTx->balance_after)->toBe(65)
+        ->and($addTx->description)->toBe('Bonus points')
+        ->and($addTx->created_by)->toBe($admin->id)
+        ->and($customer->fresh()->rating_points)->toBe(65);
+
+    $deductTx = $this->service->applyManualAdjustment($customer, -100, $admin, 'Clamped deduction');
+    expect($deductTx)->not->toBeNull()
+        ->and($deductTx->type)->toBe(PointsTransactionType::MANUAL_ADJUSTMENT)
+        ->and($deductTx->points)->toBe(-65)
+        ->and($deductTx->balance_before)->toBe(65)
+        ->and($deductTx->balance_after)->toBe(0)
+        ->and($customer->fresh()->rating_points)->toBe(0);
+
+    expect($this->service->applyManualAdjustment($customer, -10, $admin, 'Already zero'))->toBeNull();
+    expect(CustomerPointsTransaction::where('customer_id', $customer->id)->count())->toBe(2);
+
+    $legacyCustomer = Customer::factory()->create(['rating_points' => -5]);
+    $legacyTx = $this->service->applyManualAdjustment($legacyCustomer, 10, $admin, 'Normalize negative');
+    expect($legacyTx)->not->toBeNull()
+        ->and($legacyTx->balance_before)->toBe(0)
+        ->and($legacyTx->balance_after)->toBe(10)
+        ->and($legacyTx->points)->toBe(10)
+        ->and($legacyCustomer->fresh()->rating_points)->toBe(10);
 });

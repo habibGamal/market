@@ -183,30 +183,48 @@ class OrderServices
         return DB::transaction(function () use ($order, $items) {
             $returnItems = [];
             $returnMeta = [];
+            $pendingReturns = [];
             foreach ($items as $itemData) {
                 $orderItem = $itemData['order_item'];
+                $orderItem->loadMissing('product');
+
+                $packetsToReturn = (int) ($itemData['packets_quantity'] ?? 0);
+                $piecesToReturn = (int) ($itemData['piece_quantity'] ?? 0);
+
+                if ($packetsToReturn < 0 || $piecesToReturn < 0) {
+                    throw new \Exception('لا يمكن إرجاع كمية سالبة للمنتج ' . $orderItem->product->name);
+                }
+
+                $productId = $itemData['product_id'];
+                $pendingPackets = $pendingReturns[$productId]['packets'] ?? 0;
+                $pendingPieces = $pendingReturns[$productId]['pieces'] ?? 0;
 
                 // Get total previously returned quantities and deducted points for this item
                 $previousReturns = $order->returnItems()
-                    ->where('product_id', $itemData['product_id'])
+                    ->where('product_id', $productId)
                     ->selectRaw('COALESCE(SUM(packets_quantity), 0) as total_packets, COALESCE(SUM(piece_quantity), 0) as total_pieces, COALESCE(SUM(deducted_points), 0) as total_deducted_points')
                     ->first();
 
                 $prevPackets = (int) ($previousReturns->total_packets ?? 0);
                 $prevPieces = (int) ($previousReturns->total_pieces ?? 0);
-                $availablePackets = $orderItem->packets_quantity - $prevPackets;
-                $availablePieces = $orderItem->piece_quantity - $prevPieces;
+                $availablePackets = $orderItem->packets_quantity - $prevPackets - $pendingPackets;
+                $availablePieces = $orderItem->piece_quantity - $prevPieces - $pendingPieces;
 
-                if ($itemData['packets_quantity'] > $availablePackets || $itemData['piece_quantity'] > $availablePieces) {
+                if ($packetsToReturn > $availablePackets || $piecesToReturn > $availablePieces) {
                     throw new \Exception('الكمية المطلوبة للإرجاع غير متوفرة للمنتج ' . $orderItem->product->name . '. الكمية المتاحة: ' . $availablePackets . ' باكيت و ' . $availablePieces . ' قطعة');
                 }
 
+                $pendingReturns[$productId] = [
+                    'packets' => $pendingPackets + $packetsToReturn,
+                    'pieces' => $pendingPieces + $piecesToReturn,
+                ];
+
                 $returnItems[] = [
-                    'product_id' => $itemData['product_id'],
-                    'packets_quantity' => $itemData['packets_quantity'],
+                    'product_id' => $productId,
+                    'packets_quantity' => $packetsToReturn,
                     'packet_price' => $itemData['packet_price'],
                     'packet_cost' => $orderItem->packet_cost,
-                    'piece_quantity' => $itemData['piece_quantity'],
+                    'piece_quantity' => $piecesToReturn,
                     'piece_price' => $itemData['piece_price'],
                     'return_reason' => $itemData['return_reason'],
                     'notes' => $itemData['notes'] ?? null,
@@ -219,8 +237,8 @@ class OrderServices
                     'order_item_earned_points' => $orderItem->earned_points,
                     'order_item_total' => (float) $orderItem->total,
                     'previously_deducted_points' => (int) ($previousReturns->total_deducted_points ?? 0),
-                    'is_final_return' => ($prevPackets + (int) $itemData['packets_quantity'] === (int) $orderItem->packets_quantity)
-                        && ($prevPieces + (int) $itemData['piece_quantity'] === (int) $orderItem->piece_quantity),
+                    'is_final_return' => ($prevPackets + $pendingPackets + $packetsToReturn === (int) $orderItem->packets_quantity)
+                        && ($prevPieces + $pendingPieces + $piecesToReturn === (int) $orderItem->piece_quantity),
                 ];
             }
             $returnItemsRecords = $order->returnItems()->createMany($returnItems);

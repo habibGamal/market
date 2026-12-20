@@ -46,6 +46,18 @@ class RatingPointsRule extends Model
     }
 
     /**
+     * Determine whether this rule is active and within its effective date window.
+     */
+    public function isEffectiveAt(?CarbonInterface $at = null): bool
+    {
+        $now = $at ?? now();
+
+        return (bool) $this->is_active
+            && ($this->starts_at === null || $this->starts_at->lte($now))
+            && ($this->ends_at === null || $this->ends_at->gte($now));
+    }
+
+    /**
      * Filter rules that are active and within their effective date window.
      */
     public function scopeActiveNow(Builder $query, ?CarbonInterface $at = null): Builder

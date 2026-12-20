@@ -14,6 +14,7 @@ use App\Models\IssueNote;
 use App\Models\IssueNoteItem;
 use App\Models\StockItem;
 use App\Models\User;
+use App\Support\ArabicSorter;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -504,12 +505,12 @@ class IssueNoteServices
 
         // Sort deterministically by brand_name ASC, product_name ASC, release_date ASC (shortage rows last)
         usort($rows, function (array $a, array $b): int {
-            $brandCmp = strcmp(mb_strtolower($a['brand_name']), mb_strtolower($b['brand_name']));
+            $brandCmp = ArabicSorter::compare($a['brand_name'], $b['brand_name']);
             if ($brandCmp !== 0) {
                 return $brandCmp;
             }
 
-            $productCmp = strcmp(mb_strtolower($a['product_name']), mb_strtolower($b['product_name']));
+            $productCmp = ArabicSorter::compare($a['product_name'], $b['product_name']);
             if ($productCmp !== 0) {
                 return $productCmp;
             }

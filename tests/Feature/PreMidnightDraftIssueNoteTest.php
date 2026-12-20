@@ -280,6 +280,7 @@ test('draft print controller enforces permissions, area scoping, token cache, cu
 
     $response->assertOk()
         ->assertSee('مسودة - قبل منتصف الليل')
+        ->assertSee('th.cellIndex', false)
         ->assertSee('#' . $orderA->id)
         ->assertDontSee('#' . $orderALate->id)
         ->assertDontSee('#' . $orderB->id)
@@ -310,4 +311,38 @@ test('ListOrders registers today_pre_midnight tab', function () {
     $tabs = $page->getTabs();
 
     expect($tabs)->toHaveKey('today_pre_midnight');
+});
+
+test('buildPreMidnightDraftData sorts Arabic product names using ArabicSorter', function () {
+    $brand = Brand::factory()->create(['name' => 'العلامة']);
+
+    $tea = Product::factory()->create(['name' => 'شاي', 'brand_id' => $brand->id, 'packet_to_piece' => 10]);
+    $indomie = Product::factory()->create(['name' => 'إندومي', 'brand_id' => $brand->id, 'packet_to_piece' => 10]);
+    $rice = Product::factory()->create(['name' => 'أرز', 'brand_id' => $brand->id, 'packet_to_piece' => 10]);
+
+    $order = Order::factory()->create([
+        'status' => OrderStatus::PENDING,
+        'issue_note_id' => null,
+        'created_at' => Carbon::now('Africa/Cairo')->utc(),
+    ]);
+
+    foreach ([$tea, $indomie, $rice] as $product) {
+        OrderItem::factory()->create([
+            'order_id' => $order->id,
+            'product_id' => $product->id,
+            'packets_quantity' => 1,
+            'piece_quantity' => 0,
+            'packet_price' => 50,
+            'piece_price' => 5,
+            'packet_cost' => 40,
+        ]);
+    }
+
+    $draft = app(IssueNoteServices::class)->buildPreMidnightDraftData(
+        collect([$order]),
+        ['log_activity' => false]
+    );
+
+    expect(array_column($draft['rows'], 'product_name'))
+        ->toBe(['أرز', 'إندومي', 'شاي']);
 });

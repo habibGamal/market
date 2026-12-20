@@ -6,47 +6,63 @@ use App\Filament\Resources\CustomerResource;
 use App\Models\User;
 use App\Services\CustomerPointsService;
 use Filament\Actions;
+use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 
 class EditCustomer extends EditRecord
 {
     protected static string $resource = CustomerResource::class;
 
-    protected int $previousRatingPoints = 0;
-
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('adjustPoints')
+                ->label('تعديل النقاط')
+                ->icon('heroicon-o-sparkles')
+                ->color('warning')
+                ->visible(fn (): bool => auth()->user()?->can('update_customer') ?? false)
+                ->form([
+                    Forms\Components\Select::make('operation')
+                        ->label('نوع العملية')
+                        ->options([
+                            'add' => 'إضافة نقاط',
+                            'deduct' => 'خصم نقاط',
+                        ])
+                        ->default('add')
+                        ->required(),
+                    Forms\Components\TextInput::make('points')
+                        ->label('عدد النقاط')
+                        ->integer()
+                        ->minValue(1)
+                        ->required(),
+                    Forms\Components\Textarea::make('reason')
+                        ->label('السبب')
+                        ->nullable()
+                        ->maxLength(255),
+                ])
+                ->action(function (array $data): void {
+                    $delta = $data['operation'] === 'deduct'
+                        ? -((int) $data['points'])
+                        : (int) $data['points'];
+
+                    app(CustomerPointsService::class)->applyManualAdjustment(
+                        $this->record,
+                        $delta,
+                        auth()->user() instanceof User ? auth()->user() : null,
+                        filled($data['reason'] ?? null) ? (string) $data['reason'] : null,
+                    );
+
+                    $this->record->refresh();
+                    $this->refreshFormData(['rating_points']);
+
+                    Notification::make()
+                        ->title('تم تحديث رصيد النقاط')
+                        ->success()
+                        ->send();
+                }),
             Actions\DeleteAction::make(),
             Actions\RestoreAction::make(),
         ];
-    }
-
-    protected function mutateFormDataBeforeSave(array $data): array
-    {
-        if (array_key_exists('rating_points', $data)) {
-            $data['rating_points'] = max(0, (int) $data['rating_points']);
-        }
-
-        return $data;
-    }
-
-    protected function beforeSave(): void
-    {
-        $this->previousRatingPoints = (int) ($this->record->getRawOriginal('rating_points') ?? $this->record->rating_points ?? 0);
-    }
-
-    protected function afterSave(): void
-    {
-        $newRatingPoints = (int) $this->record->fresh()->rating_points;
-
-        if ($newRatingPoints !== $this->previousRatingPoints) {
-            app(CustomerPointsService::class)->recordManualAdjustment(
-                $this->record,
-                $this->previousRatingPoints,
-                $newRatingPoints,
-                auth()->user() instanceof User ? auth()->user() : null,
-            );
-        }
     }
 }

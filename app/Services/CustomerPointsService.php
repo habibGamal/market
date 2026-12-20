@@ -453,7 +453,7 @@ class CustomerPointsService
             }
 
             $customer = Customer::query()->lockForUpdate()->findOrFail($order->customer_id);
-            $balanceBefore = (int) $customer->rating_points;
+            $balanceBefore = max(0, (int) $customer->rating_points);
             $balanceAfter = max(0, $balanceBefore - $totalRequested);
             $actualApplied = $balanceBefore - $balanceAfter;
 
@@ -586,7 +586,7 @@ class CustomerPointsService
             $totalRequested = array_sum($deductions);
 
             $customer = Customer::query()->lockForUpdate()->findOrFail($order->customer_id);
-            $balanceBefore = (int) $customer->rating_points;
+            $balanceBefore = max(0, (int) $customer->rating_points);
             $balanceAfter = max(0, $balanceBefore - $totalRequested);
             $actualApplied = $balanceBefore - $balanceAfter;
 
@@ -682,6 +682,31 @@ class CustomerPointsService
             ]);
 
             return $totalToRestore;
+        });
+    }
+
+    /**
+     * Atomically apply a manual points balance adjustment under a row lock.
+     */
+    public function applyManualAdjustment(
+        Customer $customer,
+        int $delta,
+        ?User $admin = null,
+        ?string $reason = null
+    ): ?CustomerPointsTransaction {
+        return DB::transaction(function () use ($customer, $delta, $admin, $reason) {
+            $locked = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            $balanceBefore = max(0, (int) $locked->rating_points);
+            $balanceAfter = max(0, $balanceBefore + $delta);
+
+            if ($balanceAfter === $balanceBefore) {
+                return null;
+            }
+
+            $locked->rating_points = $balanceAfter;
+            $locked->saveQuietly();
+
+            return $this->recordManualAdjustment($locked, $balanceBefore, $balanceAfter, $admin, $reason);
         });
     }
 

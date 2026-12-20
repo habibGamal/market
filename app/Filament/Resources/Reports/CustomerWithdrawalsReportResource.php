@@ -181,26 +181,38 @@ class CustomerWithdrawalsReportResource extends Resource implements HasShieldPer
                                     ->label('حالات الطلب')
                                     ->multiple()
                                     ->options(OrderStatus::toSelectArray())
-                                    ->default(CustomerWithdrawalsReportService::defaultStatuses())
-                                    ->helperText('الافتراضي: جميع الحالات غير الملغاة'),
+                                    ->helperText('اتركه فارغاً لاستخدام الافتراضي (غير الملغاة)'),
                                 Forms\Components\Select::make('customer_id')
                                     ->label('العميل')
                                     ->multiple()
                                     ->searchable()
-                                    ->getSearchResultsUsing(fn (string $search): array => Customer::query()
-                                        ->withTrashed()
-                                        ->where(function (Builder $q) use ($search): void {
-                                            $q->where('name', 'like', "%{$search}%")
-                                                ->orWhere('phone', 'like', "%{$search}%");
-                                        })
-                                        ->limit(50)
-                                        ->pluck('name', 'id')
-                                        ->all())
-                                    ->getOptionLabelsUsing(fn (array $values): array => Customer::query()
-                                        ->withTrashed()
-                                        ->whereIn('id', $values)
-                                        ->pluck('name', 'id')
-                                        ->all()),
+                                    ->getSearchResultsUsing(function (string $search): array {
+                                        $query = Customer::query()
+                                            ->withTrashed()
+                                            ->where(function (Builder $q) use ($search): void {
+                                                $q->where('name', 'like', "%{$search}%")
+                                                    ->orWhere('phone', 'like', "%{$search}%");
+                                            });
+
+                                        $userAreaIds = auth()->user()?->areas()->pluck('areas.id')->all() ?? [];
+                                        if (! empty($userAreaIds)) {
+                                            $query->whereIn('area_id', $userAreaIds);
+                                        }
+
+                                        return $query->limit(50)->pluck('name', 'id')->all();
+                                    })
+                                    ->getOptionLabelsUsing(function (array $values): array {
+                                        $query = Customer::query()
+                                            ->withTrashed()
+                                            ->whereIn('id', $values);
+
+                                        $userAreaIds = auth()->user()?->areas()->pluck('areas.id')->all() ?? [];
+                                        if (! empty($userAreaIds)) {
+                                            $query->whereIn('area_id', $userAreaIds);
+                                        }
+
+                                        return $query->pluck('name', 'id')->all();
+                                    }),
                                 Forms\Components\Select::make('area_id')
                                     ->label('المنطقة')
                                     ->multiple()
@@ -279,7 +291,7 @@ class CustomerWithdrawalsReportResource extends Resource implements HasShieldPer
                     ->indicateUsing(function (array $data) use ($service): array {
                         $filters = $service->parseFilters($data, auth()->user());
                         $indicators = [
-                            Indicator::make("الفترة: {$filters['period_label']} ({$filters['start_date']} إلى {$filters['end_date']})")
+                            Indicator::make('الفترة: ' . $service->formatPeriodLabel($filters))
                                 ->removable(false),
                         ];
 

@@ -113,7 +113,7 @@ class CustomerWithdrawalsReportPrintController extends Controller
     protected function buildFilterBadges(array $filters): array
     {
         $badges = [
-            "الفترة: {$filters['period_label']} ({$filters['start_date']} إلى {$filters['end_date']})",
+            'الفترة: ' . app(CustomerWithdrawalsReportService::class)->formatPeriodLabel($filters),
             'أساس المرتجعات: ' . ($filters['return_date_basis'] === CustomerWithdrawalsReportService::BASIS_RETURN_DATE
                 ? 'تاريخ المرتجع'
                 : 'تاريخ الطلب'),
