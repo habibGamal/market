@@ -158,7 +158,12 @@ class ProductsStatsOverview extends BaseWidget
 
     private function packetsSumSql(string $table = 'order_items'): string
     {
-        return "SUM({$table}.packets_quantity + ({$table}.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END))";
+        return "SUM({$table}.packets_quantity + CASE WHEN products.can_sell_pieces = 1 THEN ({$table}.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END) ELSE 0 END)";
+    }
+
+    private function quantitySumSql(string $table = 'order_items'): string
+    {
+        return "SUM(CASE WHEN products.can_sell_pieces = 1 THEN ({$table}.packets_quantity * products.packet_to_piece + {$table}.piece_quantity) ELSE {$table}.packets_quantity END)";
     }
 
     private function formatPacketQuantity(float $packets): string
@@ -196,7 +201,7 @@ class ProductsStatsOverview extends BaseWidget
             ->dateColumn('orders.created_at')
             ->between($startDate, $endDate)
             ->perDay()
-            ->sum('order_items.packets_quantity + (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END)')
+            ->sum('order_items.packets_quantity + CASE WHEN products.can_sell_pieces = 1 THEN (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END) ELSE 0 END')
         ;
         return $trend->map(fn(TrendValue $value) => $value->aggregate)->toArray();
     }
@@ -241,7 +246,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql() . ' as total_packets'),
-            DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql() . ' as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
         )
@@ -271,7 +276,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql() . ' as total_packets'),
-            DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql() . ' as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
         )
@@ -301,7 +306,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql() . ' as total_packets'),
-            DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql() . ' as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
         )
@@ -331,7 +336,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql() . ' as total_packets'),
-            DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql() . ' as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
         )
@@ -369,7 +374,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql() . ' as total_packets'),
-            DB::raw('SUM(order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql() . ' as total_quantity'),
             DB::raw('SUM(order_items.total) as total_value'),
             DB::raw('SUM(order_items.profit) as total_profit')
         )
@@ -399,7 +404,7 @@ class ProductsStatsOverview extends BaseWidget
             'products.packet_alter_name',
             'products.piece_alter_name',
             DB::raw($this->packetsSumSql('return_order_items') . ' as total_packets'),
-            DB::raw('SUM(return_order_items.packets_quantity * products.packet_to_piece + return_order_items.piece_quantity) as total_quantity'),
+            DB::raw($this->quantitySumSql('return_order_items') . ' as total_quantity'),
             DB::raw('SUM(return_order_items.total) as total_value')
         )
             ->join('products', 'return_order_items.product_id', '=', 'products.id')

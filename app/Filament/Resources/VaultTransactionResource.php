@@ -66,7 +66,7 @@ class VaultTransactionResource extends Resource implements HasShieldPermissions
                         },
                     ]),
                 Textarea::make('description')
-                    ->label('الوصف')
+                    ->label('الملاحظات')
                     ->rows(3)
                     ->columnSpanFull(),
             ]);
@@ -93,6 +93,13 @@ class VaultTransactionResource extends Resource implements HasShieldPermissions
                     )
                     ->sortable()
                     ->suffix(' ج.م'),
+                Tables\Columns\TextColumn::make('description')
+                    ->label('الملاحظات')
+                    ->placeholder('-')
+                    ->limit(50)
+                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->wrap()
+                    ->searchable(),
                 Tables\Columns\TextColumn::make('user.name')
                     ->label('المستخدم')
                     ->searchable()
@@ -103,7 +110,16 @@ class VaultTransactionResource extends Resource implements HasShieldPermissions
                     ->sortable(),
             ])
             ->filters([
-                //
+                Tables\Filters\SelectFilter::make('from_vault_id')
+                    ->relationship('fromVault', 'name')
+                    ->label('من خزينة')
+                    ->searchable()
+                    ->preload(),
+                Tables\Filters\SelectFilter::make('to_vault_id')
+                    ->relationship('toVault', 'name')
+                    ->label('إلى خزينة')
+                    ->searchable()
+                    ->preload(),
             ])
             ->actions([
                 Tables\Actions\ViewAction::make(),

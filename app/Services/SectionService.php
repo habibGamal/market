@@ -111,7 +111,7 @@ class SectionService
         $trendingProductsSubquery = DB::table('products')
             ->select('products.id')
             ->selectRaw(
-                'SUM(order_items.packets_quantity + (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END)) / GREATEST(DATEDIFF(?, ?), 1) as trend_score',
+                'SUM(order_items.packets_quantity + CASE WHEN products.can_sell_pieces = 1 THEN (order_items.piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END) ELSE 0 END) / GREATEST(DATEDIFF(?, ?), 1) as trend_score',
                 [$endDate->format('Y-m-d'), $startDate->format('Y-m-d')]
             )
             ->join('order_items', 'products.id', '=', 'order_items.product_id')
