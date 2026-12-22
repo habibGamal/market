@@ -78,3 +78,53 @@ it('can render the view page', function () {
     livewire(ViewAccountantIssueNote::class, ['record' => $accountantIssueNote->getRouteKey()])
         ->assertSuccessful();
 });
+
+it('locks document type to ReceiptNote without placeholder option on create page', function () {
+    $component = livewire(CreateAccountantIssueNote::class)
+        ->assertSuccessful()
+        ->assertSet('data.for_model_type', ReceiptNote::class);
+
+    $form = $component->instance()->form;
+    $forModelType = collect($form->getFlatFields())->get('for_model_type');
+
+    expect($forModelType)->not->toBeNull();
+    expect($forModelType->canSelectPlaceholder())->toBeFalse();
+    expect($forModelType->isDisabled())->toBeTrue();
+    expect($forModelType->isDehydrated())->toBeTrue();
+
+    $html = $component->html();
+    expect(preg_match('/<select\b([^>]*\bid="data\.for_model_type"[^>]*)>(.*?)<\/select>/s', $html, $matches))->toBe(1);
+    expect($matches[1])->toContain('disabled');
+    expect($matches[2])->not->toMatch('/<option\s+value=""/');
+
+    $supplier = Supplier::factory()->create();
+    $officer = User::factory()->create();
+    $purchaseInvoice = PurchaseInvoice::factory()->create([
+        'supplier_id' => $supplier->id,
+        'officer_id' => $officer->id,
+        'execution_date' => now(),
+        'payment_date' => now(),
+    ]);
+
+    $receiptNote = ReceiptNote::factory()->create([
+        'note_type' => ReceiptNoteType::PURCHASES,
+        'status' => InvoiceStatus::CLOSED,
+    ]);
+    $purchaseInvoice->receipt_note_id = $receiptNote->id;
+    $purchaseInvoice->save();
+
+    $paidAmount = (float) ($receiptNote->total > 0 ? $receiptNote->total : 100);
+
+    livewire(CreateAccountantIssueNote::class)
+        ->set('data.for_model_id', $receiptNote->id)
+        ->set('data.paid', $paidAmount)
+        ->set('data.notes', 'Locked document type test')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $this->assertDatabaseHas('accountant_issue_notes', [
+        'for_model_type' => ReceiptNote::class,
+        'for_model_id' => $receiptNote->id,
+        'notes' => 'Locked document type test',
+    ]);
+});

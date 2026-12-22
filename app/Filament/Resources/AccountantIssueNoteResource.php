@@ -73,6 +73,13 @@ class AccountantIssueNoteResource extends Resource
                         ->searchable()
                         ->preload()
                         ->live()
+                        ->required()
+                        ->modifyTypeSelectUsing(fn (Forms\Components\Select $select): Forms\Components\Select => $select
+                            ->default(ReceiptNote::class)
+                            ->selectablePlaceholder(false)
+                            ->disabled()
+                            ->dehydrated()
+                        )
                         ->disabled(fn($record) => $record !== null),
                     Forms\Components\TextInput::make('paid')
                         ->label('المبلغ المدفوع')
