@@ -24,58 +24,72 @@
         }
 
         @media print {
+            @page {
+                size: A4;
+                margin: 8mm 10mm;
+            }
+
             .no-print {
                 display: none;
-            }
-
-            body * {
-                visibility: hidden;
-            }
-
-            .print-container,
-            .print-container * {
-                visibility: visible;
             }
 
             body {
                 background-color: white;
                 margin: 0;
                 padding: 0;
+                line-height: 1.4;
             }
 
             .print-container {
-                position: absolute;
-                left: 0;
-                top: 0;
+                position: static;
+                max-width: none;
                 margin: 0;
-                padding: 2rem;
+                padding: 0;
                 box-shadow: none;
+                border-radius: 0;
                 width: 100%;
             }
 
             .print-container img {
-                width: 80px;
-                height: 80px;
+                width: 44px;
+                height: 44px;
             }
 
             .print-container h1 {
-                font-size: 28px;
+                font-size: 18px;
                 color: var(--primary-color);
             }
 
             .print-container p,
             .print-container th,
             .print-container td {
-                font-size: 14px;
+                font-size: 12px;
             }
 
             .print-container th {
-                background-color: #f8fafc;
+                background-color: #f8fafc !important;
                 font-weight: 600;
+                padding: 0.35rem 0.5rem;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+
+            .print-container td {
+                padding: 0.3rem 0.5rem;
+            }
+
+            .data-table {
+                overflow: visible;
+                box-shadow: none;
+                border-radius: 0;
             }
 
             table {
                 page-break-inside: auto;
+            }
+
+            thead {
+                display: table-header-group;
             }
 
             tr {
@@ -83,27 +97,10 @@
                 page-break-after: auto;
             }
 
-            .info-grid {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 0.5rem;
-                margin-bottom: 1rem;
-            }
-
-            .info-item {
-                flex: 1 1 200px;
-                min-width: 200px;
-                padding: 0.5rem;
-                border-bottom: 1px solid var(--border-color);
-            }
-
-            .info-item:last-child {
-                border-bottom: none;
-            }
-
             .info-section {
                 break-inside: avoid;
-                margin-bottom: 1.5rem;
+                page-break-inside: avoid;
+                margin-bottom: 0.75rem;
             }
 
             .info-label {
@@ -114,8 +111,13 @@
 
             .info-label,
             .info-value {
-                padding: 0.4rem 0.8rem;
-                font-size: 12px;
+                padding: 0.25rem 0.6rem;
+                font-size: 11px;
+            }
+
+            .totals-section {
+                break-inside: avoid;
+                page-break-inside: avoid;
             }
         }
 
@@ -143,32 +145,59 @@
             background-color: #e2e8f0;
         }
 
+        thead {
+            display: table-header-group;
+        }
+
         .info-section {
-            display: table;
-            width: 100%;
-            margin-bottom: 2rem;
-            border-collapse: collapse;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            border-top: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+            margin-bottom: 0.75rem;
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
 
         .info-row {
-            display: table-row;
+            display: flex;
+            align-items: stretch;
+            border-bottom: 1px solid var(--border-color);
+            border-left: 1px solid var(--border-color);
+            min-width: 0;
+        }
+
+        .info-row:last-child:nth-child(odd) {
+            grid-column: span 2;
+        }
+
+        .info-row:last-child:nth-child(odd) .info-label {
+            flex: 0 0 16%;
         }
 
         .info-label {
-            display: table-cell;
-            padding: 0.5rem 1rem;
+            padding: 0.3rem 0.6rem;
             font-weight: 600;
             background-color: #f8fafc;
-            border: 1px solid #e5e7eb;
-            width: 30%;
+            border-left: 1px solid var(--border-color);
             color: #374151;
+            flex: 0 0 32%;
+            font-size: 12px;
+            white-space: nowrap;
         }
 
         .info-value {
-            display: table-cell;
-            padding: 0.5rem 1rem;
-            border: 1px solid #e5e7eb;
+            padding: 0.3rem 0.6rem;
             color: #4b5563;
+            flex: 1 1 auto;
+            font-size: 12px;
+            min-width: 0;
+            word-break: break-word;
+        }
+
+        .totals-section {
+            break-inside: avoid;
+            page-break-inside: avoid;
         }
     </style>
     <script>
@@ -208,9 +237,9 @@
     </script>
 </head>
 
-<body class="bg-gray-50 p-4 md:p-8">
+<body class="bg-gray-50 p-3 md:p-5">
     <button onclick="window.print()"
-        class="mb-6 bg-blue-600 hover:bg-blue-700 transition-colors text-white py-2 px-6 rounded-lg shadow-sm no-print flex items-center mx-auto">
+        class="mb-3 bg-blue-600 hover:bg-blue-700 transition-colors text-white py-2 px-6 rounded-lg shadow-sm no-print flex items-center mx-auto">
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 ml-2" fill="none" viewBox="0 0 24 24"
             stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -219,13 +248,13 @@
         طباعة
     </button>
 
-    <div class="max-w-5xl mx-auto bg-white p-8 rounded-xl shadow-md print-container">
-        <div class="flex items-center justify-between mb-8 border-b pb-6">
+    <div class="max-w-5xl mx-auto bg-white p-4 md:p-5 rounded-xl shadow-md print-container">
+        <div class="flex items-center justify-between mb-3 border-b pb-2">
             <div class="flex-1">
-                <h1 class="text-3xl font-bold text-blue-600 mb-2">{{ $template->getTitle() }}</h1>
-                <div class="text-gray-500 text-sm">تاريخ الطباعة: {{ now()->format('Y/m/d') }}</div>
+                <h1 class="text-xl font-bold text-blue-600 mb-1">{{ $template->getTitle() }}</h1>
+                <div class="text-gray-500 text-xs">تاريخ الطباعة: {{ now()->format('Y/m/d') }}</div>
             </div>
-            <img src="{{ $template->getLogoUrl() }}" alt="Logo" class="w-24 h-24 object-contain">
+            <img src="{{ $template->getLogoUrl() }}" alt="Logo" class="w-12 h-12 object-contain">
         </div>
 
         <div class="info-section">
@@ -244,7 +273,7 @@
                         <tr class="bg-gray-100">
                             @foreach ($template->getItemHeaders() as $header)
                                 <th
-                                    class="py-4 px-6 font-semibold text-gray-700 border-b cursor-pointer hover:bg-gray-200 transition-colors">
+                                    class="py-2 px-3 font-semibold text-gray-700 border-b cursor-pointer hover:bg-gray-200 transition-colors">
                                     {{ $header }}
                                 </th>
                             @endforeach
@@ -254,7 +283,7 @@
                         @foreach ($template->getItems() as $item)
                             <tr class="hover:bg-gray-50 transition-colors">
                                 @foreach ($item as $value)
-                                    <td class="px-6 border-b border-gray-100">{{ $value }}</td>
+                                    <td class="py-1.5 px-3 border-b border-gray-100">{{ $value }}</td>
                                 @endforeach
                             </tr>
                         @endforeach
@@ -263,12 +292,31 @@
             </div>
         @endif
 
-        @if ($template->getTotal())
-            <div class="mt-8 border-t pt-6">
-                <p class="text-xl font-bold text-blue-600 text-left">
-                    <span class="text-gray-600">المجموع الكلي:</span>
-                    {{ $template->getTotal() }}
-                </p>
+        @if ($template->getTotal() !== null)
+            <div class="totals-section mt-4 border-t pt-3">
+                @if ($template->hasDiscount())
+                    <div class="flex flex-col items-end space-y-1">
+                        @if ($template->getSubtotal() !== null)
+                            <p class="text-sm text-gray-600">
+                                <span class="font-medium">الإجمالي قبل الخصم:</span>
+                                <span>{{ $template->formatAmount($template->getSubtotal()) }}</span>
+                            </p>
+                        @endif
+                        <p class="text-sm text-red-600">
+                            <span class="font-medium">الخصم:</span>
+                            <span>-{{ $template->formatAmount($template->getDiscount()) }}</span>
+                        </p>
+                        <p class="text-lg font-bold text-blue-600">
+                            <span class="text-gray-700">الصافي:</span>
+                            <span>{{ $template->getFormattedTotal() }}</span>
+                        </p>
+                    </div>
+                @else
+                    <p class="text-lg font-bold text-blue-600 text-left">
+                        <span class="text-gray-600">المجموع الكلي:</span>
+                        <span>{{ $template->getFormattedTotal() }}</span>
+                    </p>
+                @endif
             </div>
         @endif
     </div>

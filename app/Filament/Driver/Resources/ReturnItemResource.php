@@ -22,6 +22,8 @@ class ReturnItemResource extends Resource
 
     protected static ?string $navigationIcon = 'heroicon-o-arrow-uturn-left';
 
+    protected static ?int $navigationSort = 3;
+
     protected static ?string $modelLabel = 'مرتجع';
 
     protected static ?string $pluralModelLabel = 'المرتجعات';

@@ -31,19 +31,50 @@ class ReceiptNoteItemsRelationManager extends RelationManager
     {
         return $table
             ->modifyQueryUsing(function ($query) {
-                return $query->whereHas('receiptNote', function ($query) {
-                    $query->where('note_type', ReceiptNoteType::PURCHASES)
-                        ->where('status', InvoiceStatus::CLOSED);
+                return $query->with(['receiptNote.purchaseInvoice.supplier'])
+                    ->whereHas('receiptNote', function ($query) {
+                        $query->where('note_type', ReceiptNoteType::PURCHASES)
+                            ->where('status', InvoiceStatus::CLOSED);
 
-                    if ($this->start && $this->end) {
-                        $query->whereBetween('created_at', [$this->start, $this->end]);
-                    }
-                });
+                        if ($this->start && $this->end) {
+                            $query->whereBetween('created_at', [$this->start, $this->end]);
+                        }
+                    });
             })
             ->columns([
                 Tables\Columns\TextColumn::make('receiptNote.id')
                     ->label('رقم الإذن')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('receiptNote.purchaseInvoice.supplier.name')
+                    ->label('المورد')
+                    ->placeholder('-')
+                    ->searchable(query: function ($query, string $search) {
+                        return $query->whereHas('receiptNote.purchaseInvoice.supplier', function ($q) use ($search) {
+                            $q->where('name', 'like', "%{$search}%");
+                        });
+                    })
+                    ->sortable(query: function ($query, string $direction) {
+                        // Limit subquery to 1 row because purchase_invoices.receipt_note_id is not unique (avoids MySQL 1242)
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        return $query->orderBy(
+                            \App\Models\Supplier::select('suppliers.name')
+                                ->join('purchase_invoices', 'purchase_invoices.supplier_id', '=', 'suppliers.id')
+                                ->whereColumn('purchase_invoices.receipt_note_id', 'receipt_note_items.receipt_note_id')
+                                ->limit(1),
+                            $dir
+                        );
+                    })
+                    ->url(function ($record): ?string {
+                        $supplier = $record->receiptNote?->purchaseInvoice?->supplier;
+                        if (! $supplier || ! \App\Filament\Resources\SupplierResource::canView($supplier)) {
+                            return null;
+                        }
+
+                        return \App\Filament\Resources\SupplierResource::getUrl('view', [
+                            'record' => $supplier,
+                        ]);
+                    })
+                    ->openUrlInNewTab(),
                 Tables\Columns\TextColumn::make('packets_quantity')
                     ->label('عدد العبوات')
                     ->sortable(),

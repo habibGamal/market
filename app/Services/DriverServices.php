@@ -143,6 +143,9 @@ class DriverServices
             // Process delivery and get any return items
             $this->processItemsDeliveryToCustomer($order, $records, $receivedItems);
 
+            // Drop any pre-loaded returnItems collection so netTotal reflects newly created returns
+            $order->unsetRelation('returnItems');
+
             // Update order status
             $order->update(['status' => OrderStatus::DELIVERED]);
 

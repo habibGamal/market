@@ -21,8 +21,7 @@ use Inertia\Inertia;
 use App\Models\User;
 use App\Notifications\Templates\OrderTemplate;
 use App\Services\NotificationService;
-use App\Services\PrintTemplateService;
-use Illuminate\Support\Facades\Gate;
+use App\Http\Controllers\PrintController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\BrandController;
 
@@ -120,6 +119,7 @@ Route::middleware(['auth:customer'])->group(function () {
     Route::delete('/cart', [CartController::class, 'empty'])->name('cart.empty');
     // Profile Routes
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::get('/profile/points', [ProfileController::class, 'points'])->name('profile.points');
     Route::get('/profile/personal-info', [ProfileController::class, 'editPersonalInfo'])->name('profile.personal-info');
     Route::post('/profile/update-personal-info', [ProfileController::class, 'updatePersonalInfo'])->name('profile.update-personal-info');
     Route::get('/profile/change-password', [ProfileController::class, 'editPassword'])->name('profile.change-password');
@@ -132,23 +132,24 @@ Route::middleware(['auth:customer'])->group(function () {
 });
 
 // Admin/User Routes
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth:web'])->group(function () {
     Route::get('/reports/central-cash-flow', function (\App\Services\Reports\CentralCashFlowService $service) {
         $data = $service->getCashFlowData();
         return view('reports.central_cash_flow', compact('data'));
     })->name('reports.central-cash-flow');
 
-    Route::get('/print/{model}/{id}', function (string $model, $id, PrintTemplateService $service) {
-        $record = $model::findOrFail($id);
-        // Gate::authorize('view', $record);
-        return $service->printPage($record);
-    })->name('print');
+    Route::get('/print/{type}/{id}', [PrintController::class, 'show'])->whereNumber('id')->name('print');
+    Route::get('/print-pdf/{type}/{id}', [PrintController::class, 'pdf'])->whereNumber('id')->name('print.pdf');
 
-    Route::get('/print-pdf/{model}/{id}', function (string $model, $id, PrintTemplateService $service) {
-        $record = $model::findOrFail($id);
-        // Gate::authorize('view', $record);
-        return $service->printPagePdf($record);
-    })->name('print.pdf');
+    Route::get('/issue-notes/pre-midnight-draft/print', \App\Http\Controllers\DraftIssueNotePrintController::class)
+        ->name('issue-notes.pre-midnight-draft.print');
+
+    Route::get('/reports/customer-withdrawals/print', [\App\Http\Controllers\CustomerWithdrawalsReportPrintController::class, 'index'])
+        ->name('reports.customer-withdrawals.print');
+
+    Route::get('/reports/customer-withdrawals/{customer}/print', [\App\Http\Controllers\CustomerWithdrawalsReportPrintController::class, 'customer'])
+        ->whereNumber('customer')
+        ->name('reports.customer-withdrawals.customer.print');
 
 });
 

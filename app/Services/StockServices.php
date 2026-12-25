@@ -135,6 +135,44 @@ class StockServices
     }
 
     /**
+     * Get quantities to be reserved from stock items using FIFO without throwing on shortage
+     *
+     * @param \App\Models\Product $product
+     * @param int $quantity
+     * @return array{batches: array<string, int>, shortage: int}
+     */
+    public function getReservedQuantitiesSafe(Product $product, int $quantity): array
+    {
+        $quantities = [];
+        $remainingQuantity = $quantity;
+
+        // Get stock items ordered by release_date (FIFO)
+        $stockItems = $product->stockItems()
+            ->where('piece_quantity', '>', 0)
+            ->orderBy('release_date')
+            ->get();
+
+        foreach ($stockItems as $stockItem) {
+            if ($remainingQuantity <= 0) {
+                break;
+            }
+
+            $availableQuantity = $stockItem->reserved_quantity;
+
+            if ($availableQuantity > 0) {
+                $reserveQuantity = min($availableQuantity, $remainingQuantity);
+                $quantities[$stockItem->release_date] = $reserveQuantity;
+                $remainingQuantity -= $reserveQuantity;
+            }
+        }
+
+        return [
+            'batches' => $quantities,
+            'shortage' => $remainingQuantity,
+        ];
+    }
+
+    /**
      * Mark quantities as unavailable
      * @param \App\Models\Product $product
      * @param array $quantities
@@ -148,6 +186,8 @@ class StockServices
     {
         DB::transaction(function () use ($product, $quantities) {
             $stockItems = $product->stockItems()->whereIn('release_date', array_keys($quantities))->lockForUpdate()->get();
+
+            $this->validateStockReleaseDates($quantities, $stockItems);
 
             $stockItems->each(function ($stockItem) use ($quantities) {
 

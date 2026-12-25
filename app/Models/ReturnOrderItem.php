@@ -29,6 +29,8 @@ class ReturnOrderItem extends Model
         'piece_price',
         'total',
         'profit',
+        'points_percent',
+        'deducted_points',
         'driver_id',
         'return_reason',
         'notes',
@@ -37,6 +39,8 @@ class ReturnOrderItem extends Model
 
     protected $casts = [
         'status' => ReturnOrderStatus::class,
+        'points_percent' => 'decimal:2',
+        'deducted_points' => 'integer',
     ];
 
 

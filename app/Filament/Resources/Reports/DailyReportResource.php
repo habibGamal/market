@@ -21,13 +21,16 @@ class DailyReportResource extends Resource implements HasShieldPermissions
     protected static ?string $navigationGroup = 'إدارة الحسابات';
     protected static ?int $navigationSort = 10;
 
+    protected static bool $shouldRegisterNavigation = false;
+
     protected static ?string $modelLabel = 'التقرير اليومي';
 
     protected static ?string $pluralModelLabel = 'التقرير اليومي';
 
     public static function canViewAny(): bool
     {
-        return auth()->user()->can('view_daily_report_expense::type', ExpenseType::class);
+        // Temporarily hidden per T16; keep class intact for future re-enablement
+        return false;
     }
 
     public static function form(Form $form): Form

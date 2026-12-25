@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\BusinessType;
+use App\Models\CustomerPointsTransaction;
 use App\Models\Gov;
+use App\Services\CustomerPointsService;
 use App\Services\OtpService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 use Inertia\Inertia;
@@ -16,11 +19,10 @@ use Inertia\Response;
 
 class ProfileController extends Controller
 {
-    protected OtpService $otpService;
-
-    public function __construct(OtpService $otpService)
-    {
-        $this->otpService = $otpService;
+    public function __construct(
+        protected OtpService $otpService,
+        protected CustomerPointsService $customerPointsService,
+    ) {
     }
 
     /**
@@ -56,6 +58,50 @@ class ProfileController extends Controller
     {
         return Inertia::render('Profile/Edit', [
             'status' => session('status'),
+            'pointsSummary' => $this->customerPointsService->getRulesSummary(),
+        ]);
+    }
+
+    /**
+     * Display the customer's rating points balance, calculation rules, and transaction history.
+     */
+    public function points(Request $request): Response
+    {
+        $customer = auth()->guard('customer')->user();
+
+        $paginator = $customer->pointsTransactions()
+            ->latest('created_at')
+            ->latest('id')
+            ->paginate(15);
+
+        $transactions = collect($paginator->items())
+            ->map(fn (CustomerPointsTransaction $tx): array => [
+                'id' => (int) $tx->id,
+                'type' => $tx->type->value,
+                'type_label' => $tx->type->getLabel() ?? $tx->type->value,
+                'points' => (int) $tx->points,
+                'balance_before' => (int) $tx->balance_before,
+                'balance_after' => (int) $tx->balance_after,
+                'order_id' => $tx->order_id !== null ? (int) $tx->order_id : null,
+                'description' => $tx->description,
+                'created_at' => $tx->created_at?->toIso8601String(),
+            ])
+            ->all();
+
+        $statsRow = $customer->pointsTransactions()
+            ->selectRaw('COALESCE(SUM(CASE WHEN points > 0 THEN points ELSE 0 END), 0) as total_earned')
+            ->selectRaw('COALESCE(SUM(CASE WHEN points < 0 THEN ABS(points) ELSE 0 END), 0) as total_deducted')
+            ->first();
+
+        return Inertia::render('Profile/Points', [
+            'balance' => (int) $customer->rating_points,
+            'stats' => [
+                'total_earned' => (int) ($statsRow->total_earned ?? 0),
+                'total_deducted' => (int) ($statsRow->total_deducted ?? 0),
+            ],
+            'rules' => $this->customerPointsService->getActiveRulesForDisplay(),
+            'transactions' => inertia()->merge($transactions),
+            'pagination' => Arr::except($paginator->toArray(), ['data']),
         ]);
     }
 

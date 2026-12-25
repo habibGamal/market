@@ -9,6 +9,7 @@ use App\Services\NotificationService;
 use App\Notifications\Templates\OrderItemsCancelledTemplate;
 use Filament\Forms;
 use Filament\Forms\Components\Actions\Action;
+use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Tables\Actions\BulkAction;
 use Filament\Support\Enums\MaxWidth;
@@ -66,11 +67,13 @@ class CancelOrderItemsBulkAction extends BulkAction
                         Forms\Components\TextInput::make('packets_quantity')
                             ->numeric()
                             ->required()
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(fn (Get $get): ?int => $this->resolveOrderItemQuantityLimit($get, 'packets_quantity')),
                         Forms\Components\TextInput::make('piece_quantity')
                             ->numeric()
                             ->required()
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(fn (Get $get): ?int => $this->resolveOrderItemQuantityLimit($get, 'piece_quantity')),
                     ])
                     ->reorderable(false)
                     ->deletable(false)
@@ -125,6 +128,26 @@ class CancelOrderItemsBulkAction extends BulkAction
     {
         $this->forceAction = $name;
         return $this;
+    }
+
+    protected function resolveOrderItemQuantityLimit(Get $get, string $field): ?int
+    {
+        $itemId = $get('item_id');
+
+        if ($itemId === null) {
+            return null;
+        }
+
+        $orderItem = $this->getLivewire()
+            ?->getOwnerRecord()
+            ?->items
+            ?->firstWhere('id', $itemId);
+
+        if ($orderItem === null || $orderItem->{$field} === null) {
+            return null;
+        }
+
+        return (int) $orderItem->{$field};
     }
 
 

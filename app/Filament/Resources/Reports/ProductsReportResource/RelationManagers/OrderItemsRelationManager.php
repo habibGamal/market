@@ -29,16 +29,43 @@ class OrderItemsRelationManager extends RelationManager
     {
         return $table
             ->modifyQueryUsing(function ($query) {
-                return $query->whereHas('order', function ($query) {
-                    if ($this->start && $this->end) {
-                        $query->whereBetween('created_at', [$this->start, $this->end]);
-                    }
-                });
+                return $query->with(['order.customer'])
+                    ->whereHas('order', function ($query) {
+                        if ($this->start && $this->end) {
+                            $query->whereBetween('created_at', [$this->start, $this->end]);
+                        }
+                    });
             })
             ->columns([
                 Tables\Columns\TextColumn::make('order.id')
                     ->label('رقم الطلب')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('order.customer.name')
+                    ->label('اسم العميل')
+                    ->placeholder('-')
+                    ->searchable()
+                    ->sortable()
+                    ->url(function ($record): ?string {
+                        $customer = $record->order?->customer;
+                        if (! $customer) {
+                            return null;
+                        }
+
+                        if (\App\Filament\Resources\Reports\OrdersByCustomersReportResource::canView($customer)) {
+                            return \App\Filament\Resources\Reports\OrdersByCustomersReportResource::getUrl('view', [
+                                'record' => $customer,
+                            ]);
+                        }
+
+                        if (\App\Filament\Resources\CustomerResource::canEdit($customer)) {
+                            return \App\Filament\Resources\CustomerResource::getUrl('edit', [
+                                'record' => $customer,
+                            ]);
+                        }
+
+                        return null;
+                    })
+                    ->openUrlInNewTab(),
                 Tables\Columns\TextColumn::make('packets_quantity')
                     ->label('عدد العبوات')
                     ->sortable(),

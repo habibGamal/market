@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\InvoiceStatus;
 use App\Filament\Exports\PurchaseInvoiceExporter;
 use App\Filament\Interfaces\InvoiceResource;
 use App\Filament\Resources\PurchaseInvoiceResource\Pages;
@@ -13,6 +14,7 @@ use App\Models\Supplier;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Filament\Forms;
 use Filament\Forms\Components\Actions;
+use Filament\Forms\Components\Grid;
 use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Form;
@@ -94,6 +96,7 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                     computeInvoiceTotal() {
                         const items = Object.values(Object.assign({},\$wire.data.items));
                         return parseFloat(items.reduce((acc, item) => {
+                            if (!item) return acc;
                             const packetsQuantity = parseFloat(item.packets_quantity || 0);
                             const pieceQuantity = parseFloat(item.piece_quantity || 0);
                             const packetCost = parseFloat(item.packet_cost || 0);
@@ -102,22 +105,48 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                             const totalPackets = packetsQuantity + (pieceQuantity / packetToPiece);
                             return acc + (totalPackets * packetCost);
                         }, 0).toFixed(2));
+                    },
+                    computeTotalPackets() {
+                        const items = Object.values(Object.assign({},\$wire.data.items));
+                        let totalPackets = 0;
+                        let totalPieces = 0;
+                        for (const item of items) {
+                            if (!item) continue;
+                            totalPackets += parseInt(item.packets_quantity || 0, 10) || 0;
+                            totalPieces += parseInt(item.piece_quantity || 0, 10) || 0;
+                        }
+                        if (totalPieces > 0) {
+                            return totalPackets + ' عبوة و ' + totalPieces + ' قطعة';
+                        }
+                        return totalPackets + ' عبوة';
                     }
                 }",
             ])
             ->schema([
-                ...self::invoiceHeader(),
+                Grid::make(4)
+                    ->schema([
+                        self::invoiceIdPlaceholder(),
+                        self::invoiceDatePlaceholder(),
+                        self::updatedAtPlaceholder(),
+                        self::officerPlaceholder(),
+                        self::totalPlaceholder(),
+                        self::totalPacketsPlaceholder(),
+                        self::statusDisplayPlaceholder(),
+                        Forms\Components\Hidden::make('status')
+                            ->default(InvoiceStatus::DRAFT->value),
+                        self::notesTextarea(),
+                    ]),
 
                 Section::make('بيانات الفاتورة')
                     ->schema([
                         Forms\Components\DatePicker::make('execution_date')
                             ->label('تاريخ التنفيذ')
                             ->nullable()
-                            ->minDate(today()),
+                            ->minDate(fn (string $operation) => $operation === 'create' ? today() : null),
                         Forms\Components\DatePicker::make('payment_date')
                             ->label('تاريخ الدفع')
                             ->nullable()
-                            ->minDate(today()),
+                            ->minDate(fn (string $operation) => $operation === 'create' ? today() : null),
                     ])
                     ->columns(2),
 
@@ -199,6 +228,7 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                             ])
                     ])
                     ->dehydrated(true)
+                    ->defaultItems(0)
                     ->columnSpan('full')
                     ->addable(false),
             ]);
@@ -207,6 +237,7 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->withSum('items', 'piece_quantity'))
             ->columns([
                 Tables\Columns\TextColumn::make('id')
                     ->label('رقم الفاتورة')
@@ -214,6 +245,17 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                     ->sortable(),
                 Tables\Columns\TextColumn::make('total')
                     ->label('المجموع')
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('items_sum_packets_quantity')
+                    ->sum('items', 'packets_quantity')
+                    ->label('إجمالي العبوات')
+                    ->default(0)
+                    ->formatStateUsing(fn ($state): string => (string) ((int) ($state ?? 0)))
+                    ->description(function (PurchaseInvoice $record): ?string {
+                        $pieces = (int) ($record->items_sum_piece_quantity ?? 0);
+
+                        return $pieces > 0 ? "+ {$pieces} قطعة" : null;
+                    })
                     ->sortable(),
                 Tables\Columns\TextColumn::make('status')
                     ->badge()
@@ -247,14 +289,6 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                     ->label('ملاحظات')
                     ->limit(50)
                     ->searchable(),
-                Tables\Columns\TextColumn::make('execution_date')
-                    ->label('تاريخ التنفيذ')
-                    ->date()
-                    ->sortable(),
-                Tables\Columns\TextColumn::make('payment_date')
-                    ->label('تاريخ الدفع')
-                    ->date()
-                    ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('تاريخ الإنشاء')
                     ->dateTime()
@@ -309,6 +343,8 @@ class PurchaseInvoiceResource extends InvoiceResource implements HasShieldPermis
                 ),
             TextEntry::make('total')
                 ->label('المجموع'),
+            TextEntry::make('formatted_total_packets')
+                ->label('إجمالي العبوات'),
             TextEntry::make('status')
                 ->badge()
                 ->label('الحالة'),

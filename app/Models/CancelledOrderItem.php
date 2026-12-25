@@ -24,9 +24,16 @@ class CancelledOrderItem extends Model
         'piece_price',
         'total',
         'profit',
+        'points_percent',
+        'deducted_points',
         'officer_id',
         'order_id',
         'notes'
+    ];
+
+    protected $casts = [
+        'points_percent' => 'decimal:2',
+        'deducted_points' => 'integer',
     ];
 
     public function order(): BelongsTo

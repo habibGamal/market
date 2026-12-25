@@ -51,8 +51,10 @@ class ProductReportService
     {
         return $query->addSelect([
             'products.*',
-            DB::raw('agg.order_items_sum_packets_quantity * products.packet_to_piece + agg.order_items_sum_piece_quantity as order_items_sum_piece_quantity'),
-            DB::raw('COALESCE(return_agg.return_order_items_sum_packets_quantity * products.packet_to_piece + return_agg.return_order_items_sum_piece_quantity, 0) as return_order_items_sum_piece_quantity'),
+            DB::raw('COALESCE(CASE WHEN products.can_sell_pieces = 1 THEN (agg.order_items_sum_packets_quantity * products.packet_to_piece + agg.order_items_sum_piece_quantity) ELSE 0 END, 0) as order_items_sum_piece_quantity'),
+            DB::raw('COALESCE(agg.order_items_sum_packets_quantity + CASE WHEN products.can_sell_pieces = 1 THEN (agg.order_items_sum_piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END) ELSE 0 END, 0) as order_items_sum_total_packets'),
+            DB::raw('COALESCE(CASE WHEN products.can_sell_pieces = 1 THEN (return_agg.return_order_items_sum_packets_quantity * products.packet_to_piece + return_agg.return_order_items_sum_piece_quantity) ELSE 0 END, 0) as return_order_items_sum_piece_quantity'),
+            DB::raw('COALESCE(return_agg.return_order_items_sum_packets_quantity + CASE WHEN products.can_sell_pieces = 1 THEN (return_agg.return_order_items_sum_piece_quantity * 1.0 / CASE WHEN products.packet_to_piece > 0 THEN products.packet_to_piece ELSE 1 END) ELSE 0 END, 0) as return_order_items_sum_total_packets'),
             'order_items_sum_total' => 'agg.order_items_sum_total',
             'order_items_sum_profit' => 'agg.order_items_sum_profit',
         ])
@@ -74,11 +76,15 @@ class ProductReportService
             ->join('products', 'order_items.product_id', '=', 'products.id')
             ->join('orders', 'order_items.order_id', '=', 'orders.id');
 
+        $salesQuantityExpression = $product->can_sell_pieces
+            ? 'order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity'
+            : 'order_items.packets_quantity';
+
         $trendQuantity = Trend::query($query->clone())
             ->dateColumn('orders.created_at')
             ->between($start, $end)
             ->perDay()
-            ->sum('order_items.packets_quantity * products.packet_to_piece + order_items.piece_quantity');
+            ->sum($salesQuantityExpression);
 
         $trendTotal = Trend::query($query->clone())
             ->dateColumn('orders.created_at')
@@ -109,11 +115,15 @@ class ProductReportService
             ->where('product_id', $product->id)
             ->join('products', 'return_order_items.product_id', '=', 'products.id');
 
+        $returnsQuantityExpression = $product->can_sell_pieces
+            ? 'return_order_items.packets_quantity * products.packet_to_piece + return_order_items.piece_quantity'
+            : 'return_order_items.packets_quantity';
+
         $trendQuantity = Trend::query($query->clone())
             ->dateColumn('return_order_items.created_at')
             ->between($start, $end)
             ->perDay()
-            ->sum('return_order_items.packets_quantity * products.packet_to_piece + return_order_items.piece_quantity');
+            ->sum($returnsQuantityExpression);
 
         $trendTotal = Trend::query($query->clone())
             ->dateColumn('return_order_items.created_at')

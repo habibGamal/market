@@ -6,21 +6,36 @@ import {
     CardHeader,
     CardTitle,
 } from "@/Components/ui/card";
-import { ChevronLeft, ChevronRight, Settings } from "lucide-react";
-import { router } from "@inertiajs/react";
-import { PageProps } from "@/types";
+import { ChevronLeft, Settings } from "lucide-react";
+import { Head, router } from "@inertiajs/react";
+import { PageProps, PointsSummary } from "@/types";
 import { useState } from "react";
 import { PageTitle } from "@/Components/ui/page-title";
+import { PointsSummaryCard } from "@/Components/Profile/PointsSummaryCard";
 
-export default function ProfileSettings({ auth }: PageProps) {
+interface ProfileEditProps extends Record<string, unknown> {
+    pointsSummary: PointsSummary;
+}
+
+export default function ProfileSettings({
+    auth,
+    pointsSummary,
+}: PageProps<ProfileEditProps>) {
     return (
         <>
+            <Head title="إعدادات الحساب" />
+
             <PageTitle>
                 <Settings className="h-6 w-6 ml-2" />
                 إعدادات الحساب
             </PageTitle>
 
             <div className="space-y-4">
+                <PointsSummaryCard
+                    balance={Number(auth.user?.rating_points ?? 0)}
+                    summary={pointsSummary}
+                />
+
                 <SettingsCard
                     title="المعلومات الشخصية"
                     description="تعديل الاسم والبريد الإلكتروني ورقم الواتساب ونوع النشاط التجاري"

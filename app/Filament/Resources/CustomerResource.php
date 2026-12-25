@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Exports\CustomerExporter;
 use App\Filament\Resources\CustomerResource\Pages;
+use App\Filament\Resources\CustomerResource\RelationManagers\PointsTransactionsRelationManager;
 use App\Models\Customer;
 use BezhanSalleh\FilamentShield\Contracts\HasShieldPermissions;
 use Filament\Forms;
@@ -126,7 +127,10 @@ class CustomerResource extends Resource implements HasShieldPermissions
                         Forms\Components\TextInput::make('rating_points')
                             ->label('نقاط التقييم')
                             ->numeric()
-                            ->default(0),
+                            ->default(0)
+                            ->disabledOn('edit')
+                            ->dehydrated(fn (string $operation): bool => $operation === 'create')
+                            ->helperText('لتعديل النقاط استخدم زر "تعديل النقاط" بالأعلى'),
                         Forms\Components\DateTimePicker::make('phone_verified_at')
                             ->label('تاريخ توثيق رقم الهاتف')
                             ->nullable(),
@@ -212,7 +216,7 @@ class CustomerResource extends Resource implements HasShieldPermissions
     public static function getRelations(): array
     {
         return [
-            //
+            PointsTransactionsRelationManager::class,
         ];
     }
 
@@ -236,6 +240,7 @@ class CustomerResource extends Resource implements HasShieldPermissions
             'delete_any',
             'view_report_cart_items',
             'view_report_orders',
+            'view_report_customer_withdrawals',
             'view_profits',
         ];
     }

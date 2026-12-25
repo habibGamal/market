@@ -22,7 +22,7 @@ class StockCountingFactory extends Factory
             'total_diff' => fake()->randomFloat(2, -10000, 10000),
             'status' => fake()->randomElement([InvoiceStatus::DRAFT, InvoiceStatus::CLOSED]),
             'officer_id' => User::factory(),
-            'note' => fake()->paragraph(),
+            'notes' => fake()->paragraph(),
         ];
     }
 }

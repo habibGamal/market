@@ -85,7 +85,7 @@ class OrdersByCustomersReportResource extends Resource implements HasShieldPermi
                         return $query->orderByRaw("
                             CASE
                                 WHEN order_items.total_sales > 0
-                                THEN ((COALESCE(order_items.total_profit, 0) - COALESCE(returns.profit_returns, 0)) / order_items.total_sales) * 100
+                                THEN ((COALESCE(order_items.total_profit, 0) - COALESCE(returns.profit_returns, 0) - COALESCE(orders.total_discounts, 0)) / order_items.total_sales) * 100
                                 ELSE 0
                             END {$direction}
                         ");

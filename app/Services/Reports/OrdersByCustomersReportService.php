@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Models\CancelledOrderItem;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -20,6 +21,7 @@ class OrdersByCustomersReportService
         $ordersSubQuery = DB::table('orders')
             ->select('customer_id')
             ->selectRaw('COUNT(DISTINCT id) as orders_count')
+            ->selectRaw('COALESCE(SUM(discount), 0) as total_discounts')
             ->whereBetween('created_at', [$data['start_date'], $data['end_date']])
             ->groupBy('customer_id');
 
@@ -50,7 +52,7 @@ class OrdersByCustomersReportService
             'customers.*',
             'orders.orders_count',
             'order_items.total_sales',
-            DB::raw('COALESCE(order_items.total_profit, 0) - COALESCE(returns.profit_returns, 0) as total_profit'),
+            DB::raw('COALESCE(order_items.total_profit, 0) - COALESCE(returns.profit_returns, 0) - COALESCE(orders.total_discounts, 0) as total_profit'),
             'returns.total_returns',
             'cancels.total_cancelled'
         ])
@@ -160,7 +162,7 @@ class OrdersByCustomersReportService
         $start = $start ? Carbon::parse($start) : now()->startOfMonth();
         $end = $end ? Carbon::parse($end) : now();
 
-        $query = ReturnOrderItem::query()->whereHas('order', function ($query) use ($customer) {
+        $query = CancelledOrderItem::query()->whereHas('order', function ($query) use ($customer) {
             $query->where('customer_id', $customer->id);
         });
 

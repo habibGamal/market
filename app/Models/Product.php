@@ -39,6 +39,8 @@ class Product extends Model
     protected $casts = [
         'before_discount' => 'array',
         'expiration_unit' => ExpirationUnit::class,
+        'can_sell_pieces' => 'boolean',
+        'packet_to_piece' => 'integer',
     ];
 
     protected $appends = [
@@ -116,7 +118,7 @@ class Product extends Model
 
     public function getIsNewAttribute(): bool
     {
-        return $this->created_at->diffInDays() < 7;
+        return $this->created_at !== null && $this->created_at->diffInDays() < 7;
     }
 
     public function getIsDealAttribute(): bool

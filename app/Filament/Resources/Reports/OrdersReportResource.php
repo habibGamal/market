@@ -88,6 +88,25 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                 TextColumn::make('driver.name')
                     ->label('مندوب التسليم')
                     ->sortable(),
+                TextColumn::make('total')
+                    ->label('المجموع')
+                    ->money('EGP')
+                    ->sortable(),
+                TextColumn::make('returns_total')
+                    ->label('قيمة المرتجعات')
+                    ->money('EGP')
+                    ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null)
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        return $query->orderBy('returns_total', $direction);
+                    }),
+                TextColumn::make('netTotal')
+                    ->label('الصافي')
+                    ->money('EGP')
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        $returnsTotalSql = 'COALESCE((SELECT SUM(total) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
+                        return $query->orderByRaw("(orders.total - {$returnsTotalSql} - orders.discount) {$dir}");
+                    }),
                 TextColumn::make('profit')
                     ->label('الربح')
                     ->money('EGP')
@@ -99,7 +118,10 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                     ->label('صافي الربح')
                     ->money('EGP')
                     ->sortable(query: function (Builder $query, string $direction): Builder {
-                        return $query->orderByRaw("(items_profit - returns_profit - discount) {$direction}");
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        $itemsProfitSql = 'COALESCE((SELECT SUM(profit) FROM order_items WHERE order_items.order_id = orders.id), 0)';
+                        $returnsProfitSql = 'COALESCE((SELECT SUM(profit) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
+                        return $query->orderByRaw("({$itemsProfitSql} - {$returnsProfitSql} - orders.discount) {$dir}");
                     })
                     ->visible(fn ()=> auth()->user()->can('view_profits_order', Order::class)),
                 TextColumn::make('net_profit_percent')
@@ -110,25 +132,19 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                     })
                     ->formatStateUsing(fn ($state) => number_format($state, 2) . '%')
                     ->sortable(query: function (Builder $query, string $direction): Builder {
+                        $dir = strtolower($direction) === 'desc' ? 'desc' : 'asc';
+                        $itemsProfitSql = 'COALESCE((SELECT SUM(profit) FROM order_items WHERE order_items.order_id = orders.id), 0)';
+                        $returnsProfitSql = 'COALESCE((SELECT SUM(profit) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
+                        $returnsTotalSql = 'COALESCE((SELECT SUM(total) FROM return_order_items WHERE return_order_items.order_id = orders.id), 0)';
                         return $query->orderByRaw("
                             CASE
-                                WHEN (total - returns_total - discount) > 0
-                                THEN ((items_profit - returns_profit - discount) / (total - returns_total - discount)) * 100
+                                WHEN (orders.total - {$returnsTotalSql} - orders.discount) > 0
+                                THEN (({$itemsProfitSql} - {$returnsProfitSql} - orders.discount) / (orders.total - {$returnsTotalSql} - orders.discount)) * 100
                                 ELSE 0
-                            END {$direction}
+                            END {$dir}
                         ");
                     })
                     ->visible(fn ()=> auth()->user()->can('view_profits_order', Order::class)),
-                TextColumn::make('total')
-                    ->label('المجموع')
-                    ->money('EGP')
-                    ->sortable(),
-                TextColumn::make('netTotal')
-                    ->label('الصافي')
-                    ->money('EGP')
-                    ->sortable(query: function (Builder $query, string $direction): Builder {
-                        return $query->orderByRaw("(total - returns_total - discount) {$direction}");
-                    }),
                 TextColumn::make('brands_count')
                     ->label('عدد الشركات')
                     ->sortable()
@@ -142,7 +158,7 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                     ->toggleable(isToggledHiddenByDefault: false)
                     ->sortable(),
                 TextColumn::make('notes')
-                    ->label('العنوان')
+                    ->label('ملاحظات')
                     ->searchable(),
                 TextColumn::make('created_at')
                     ->label('تاريخ الإنشاء')
@@ -199,6 +215,10 @@ class OrdersReportResource extends Resource implements HasShieldPermissions
                             ->label('المجموع')
                             ->money('EGP')
                             ->tooltip('إجمالي قيمة الطلب قبل المرتجعات والخصومات'),
+                        TextEntry::make('returns_total')
+                            ->label('قيمة المرتجعات')
+                            ->money('EGP')
+                            ->color(fn ($state): ?string => (float) $state > 0 ? 'danger' : null),
                         TextEntry::make('netTotal')
                             ->label('صافي المجموع')
                             ->money('EGP')
