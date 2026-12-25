@@ -9,7 +9,6 @@ use App\Models\AccountantIssueNote;
 use App\Models\ReceiptNote;
 use Illuminate\Database\Eloquent\Builder;
 use Filament\Forms;
-use Filament\Forms\Components\MorphToSelect;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -31,24 +30,46 @@ class AccountantIssueNoteResource extends Resource
 
     public static function form(Form $form): Form
     {
+        $formatReceiptNoteLabel = static function (ReceiptNote $record): string {
+            $paymentDate = $record->purchaseInvoice?->payment_date
+                ? $record->purchaseInvoice->payment_date->format('Y-m-d')
+                : 'غير محدد';
+            $supplierName = $record->purchaseInvoice?->supplier?->name ?? '-';
+
+            return "اذن استلام #{$record->id} - {$supplierName} - {$paymentDate}";
+        };
+
         return $form
             ->schema([
                 Grid::make(2)->schema([
-                    MorphToSelect::make('forModel')
-                        ->label('نوع المستند')
-                        ->types([
-                            MorphToSelect\Type::make(ReceiptNote::class)
+                    Forms\Components\Fieldset::make('نوع المستند')
+                        ->columns(1)
+                        ->columnSpan(1)
+                        ->schema([
+                            Forms\Components\Select::make('for_model_type')
+                                ->label('نوع المستند')
+                                ->hiddenLabel()
+                                ->options([
+                                    ReceiptNote::class => 'صرف نقدية للمشتريات',
+                                ])
+                                ->default(ReceiptNote::class)
+                                ->selectablePlaceholder(false)
+                                ->required()
+                                ->disabled()
+                                ->dehydrated(),
+                            Forms\Components\Select::make('for_model_id')
                                 ->label('صرف نقدية للمشتريات')
-                                ->modifyOptionsQueryUsing(function ($query) {
-                                    $query->needAccountantIsssueNote()
-                                        ->with(['purchaseInvoice.supplier']);
+                                ->hiddenLabel()
+                                ->options(function () use ($formatReceiptNoteLabel): array {
+                                    return ReceiptNote::query()
+                                        ->needAccountantIsssueNote()
+                                        ->with(['purchaseInvoice.supplier'])
+                                        ->limit(50)
+                                        ->get()
+                                        ->mapWithKeys(fn (ReceiptNote $record): array => [$record->id => $formatReceiptNoteLabel($record)])
+                                        ->toArray();
                                 })
-                                ->titleAttribute('id')
-                                ->getOptionLabelFromRecordUsing(function ($record) {
-                                    $paymentDate = $record->purchaseInvoice->payment_date ? $record->purchaseInvoice->payment_date->format('Y-m-d') : 'غير محدد';
-                                    return "اذن استلام #{$record->id} - " . $record->purchaseInvoice->supplier->name . " - " . $paymentDate;
-                                })
-                                ->getSearchResultsUsing(function (Forms\Components\Select $component, ?string $search): array {
+                                ->getSearchResultsUsing(function (Forms\Components\Select $component, ?string $search) use ($formatReceiptNoteLabel): array {
                                     $query = ReceiptNote::query()
                                         ->needAccountantIsssueNote()
                                         ->with(['purchaseInvoice.supplier']);
@@ -63,24 +84,24 @@ class AccountantIssueNoteResource extends Resource
 
                                     return $query->limit($component->getOptionsLimit())
                                         ->get()
-                                        ->mapWithKeys(function ($record) {
-                                            $paymentDate = $record->purchaseInvoice->payment_date ? $record->purchaseInvoice->payment_date->format('Y-m-d') : 'غير محدد';
-                                            return [$record->id => "اذن استلام #{$record->id} - " . $record->purchaseInvoice->supplier->name . " - " . $paymentDate];
-                                        })
+                                        ->mapWithKeys(fn (ReceiptNote $record): array => [$record->id => $formatReceiptNoteLabel($record)])
                                         ->toArray();
-                                }),
-                        ])
-                        ->searchable()
-                        ->preload()
-                        ->live()
-                        ->required()
-                        ->modifyTypeSelectUsing(fn (Forms\Components\Select $select): Forms\Components\Select => $select
-                            ->default(ReceiptNote::class)
-                            ->selectablePlaceholder(false)
-                            ->disabled()
-                            ->dehydrated()
-                        )
-                        ->disabled(fn($record) => $record !== null),
+                                })
+                                ->getOptionLabelUsing(function ($value) use ($formatReceiptNoteLabel): ?string {
+                                    if (blank($value)) {
+                                        return null;
+                                    }
+
+                                    $record = ReceiptNote::query()->with(['purchaseInvoice.supplier'])->find($value);
+
+                                    return $record ? $formatReceiptNoteLabel($record) : null;
+                                })
+                                ->searchable()
+                                ->preload()
+                                ->live()
+                                ->required()
+                                ->disabled(fn ($record) => $record !== null),
+                        ]),
                     Forms\Components\TextInput::make('paid')
                         ->label('المبلغ المدفوع')
                         ->numeric()
